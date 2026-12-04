@@ -5,5 +5,5 @@
     "noEmit": true,
     "outDir": "."
   },
-  "include": ["**/*.ts", "../src/**/*.ts"]
+  "include": ["**/*.ts", "../server/**/*.ts"]
 }

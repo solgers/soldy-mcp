@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"{{traceAttribute}}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Soldy Marketing Studio</title><style>{{styles}}</style></head><body>
+<main class="studio-card"><header class="studio-heading"><h1><span class="studio-label" id="studio-label">Marketing / </span><span id="preset-name">Product ad</span></h1><button id="change-preset" class="change-preset" type="button" hidden>Change template</button><span class="brand">Soldy</span></header>
+{{presets}}
+{{hookPresets}}
+<p id="loading" role="status">Loading studio settings…</p><div id="studio" class="studio-layout" hidden>
+<figure class="studio-preview" id="preview"><video controls playsinline preload="metadata" aria-label="Selected ad template"></video><img alt="Template preview" hidden><div class="preview-empty" hidden>Preview unavailable</div></figure>
+<form id="form" class="studio-controls">
+<div id="hook-summary" class="hook-summary" hidden>
+  <span>Hook prompt</span>
+  <p id="hook-prompt"></p>
+</div>
+<div class="composer-body">
+  <fieldset id="configuration-fields" aria-label="Ad media"><div class="material-groups creative-materials" id="groups"></div></fieldset>
+  <textarea id="ad-prompt" name="ad_prompt" aria-label="Ad prompt" maxlength="5000" rows="3" placeholder="Describe your ad…"></textarea>
+</div>
+<div class="settings-bar" id="settings-bar" role="group" aria-label="Ad settings">
+  <div class="hook-pill" hidden><button class="hook-control" type="button" id="choose-hook" aria-haspopup="dialog" aria-controls="hook-dialog" aria-expanded="false"><span id="hook-label">Choose hook</span></button><button type="button" id="hook-clear" aria-label="Remove hook" title="Remove hook" hidden>×</button></div>
+  <div id="model-picker"><button class="setting-trigger model-trigger" type="button" id="choose-model" aria-haspopup="listbox" aria-controls="model-menu" aria-expanded="false"><span class="model-icon" aria-hidden="true"><i></i></span><span id="model"></span></button>
+  <div class="setting-menu model-menu" id="model-menu" role="listbox" aria-label="Select model" hidden><div class="model-heading" aria-hidden="true">Select model</div><div id="model-options" role="presentation"></div></div></div>
+  <div><select name="ratio" aria-label="Aspect ratio"></select></div>
+  <div><select name="resolution" aria-label="Resolution"></select></div>
+  <div id="duration-picker">
+    <button class="setting-trigger" id="choose-duration" type="button" aria-haspopup="dialog" aria-controls="duration-menu" aria-expanded="false" aria-label="Duration" aria-describedby="duration-note"><span id="duration-label"></span></button>
+    <div class="setting-menu duration-menu" id="duration-menu" role="dialog" aria-label="Duration" hidden>
+      <div class="duration-heading"><label for="duration-range">Duration</label><span id="duration-value"></span></div>
+      <input type="range" id="duration-range" name="duration" min="4" max="15" step="1" value="4">
+    </div>
+  </div>
+  <button class="generate" id="generate" type="submit" disabled>Generate</button>
+</div>
+<p class="setting-note" id="hook-note" role="status"></p>
+  <p class="setting-note" id="duration-note" role="status"></p>
+<p class="credit-note" id="credit-note" role="status"></p>
+</form></div><p id="status" class="studio-status" role="status" aria-live="polite"></p>
+</main>
+{{materialDialog}}{{hookDialog}}<script>{{sharedScript}}
+{{presetsScript}}
+{{hookScript}}
+{{hookPresetsScript}}
+{{script}}</script></body></html>

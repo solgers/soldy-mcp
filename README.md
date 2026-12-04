@@ -2,21 +2,134 @@
 
 A Model Context Protocol (MCP) server for [Soldy AI](https://soldy.ai) — generate video ads and images directly from any MCP client.
 
+## Repository layout
+
+| Directory | Contents |
+| --- | --- |
+| `server/{index,http,server}.ts` | stdio entry, HTTP entry and shared MCP composition root |
+| `server/auth/` | Local API-key login and token exchange with the Soldy OAuth API |
+| `src/recast-*.ts` | Existing Recast product and admin CLI entry points and their helpers |
+| `server/transport/` | HTTP protocol, discovery, authenticated sessions and lifecycle |
+| `server/api/` | Soldy REST client, upload/path helpers and API errors |
+| `server/tools/marketing/` | Marketing and Hooks catalog tools, creation card and generation |
+| `server/tools/recast/` | Published catalog, showcase card, reference-video import, quoting and generation |
+| `server/tools/assets/` | Product/avatar libraries and shared Studio material upload/picker tools |
+| `server/tools/{quick,workspace}.ts` | Direct image/video generation and workspace selection |
+| `server/ui/` | Shared HTML loading, result-card registration and web links |
+| `server/instructions.ts` | Server routing and execution boundaries |
+| `web/src/{marketing,recast}/` | Studio-specific browser markup, scripts and previews |
+| `web/src/{shared,results,auth}/` | Shared Studio controls/material dialog, result view and login callback pages |
+| `skills/` | Studio workflows and Recast admin instructions |
+| `scripts/` | Build, resource compatibility and actual tool catalog export |
+| `tests/` | Standalone MCP smoke tests and package/resource verification |
+
+Run `bun run build` to clear obsolete build output and compile the server into `dist/`. The public entry points remain `dist/index.js` and `dist/http.js`. Published showcases come from the API. The published package includes the HTML views alongside the compiled server. The widgets use inline CSS and JavaScript and need no separate browser build step. The organization and workspace consent form runs on the Soldy website.
+
+Add tools to their owning domain and wire registration in `server/server.ts`.
+Domain tools use `server/api` for REST and `server/ui` for shared presentation;
+they do not depend on the HTTP transport. Marketing and Recast share the
+material picker, controls and quote/submission UI in `web/src/shared`.
+Keep module names aligned across server and browser code (`studio`, `gallery`).
+Hooks currently belongs to the Marketing workflow; it does not need a duplicate
+Studio implementation. A small capability stays
+a file until there are multiple cohesive parts to group.
+
+Edit the Studio workflow sources in `services/mcp/skills/soldy/`.
+
+Cards and Agent workflows share Marketing/Recast quote, generate and result tools.
+The only app-only action is `upload_studio_material`, which transports image bytes.
+Run `bun run scripts/tool-catalog.ts` from this directory to generate a local
+`docs/tools.md` from the registered tools, including authentication and widget
+visibility. Add `--absolute-links` for source navigation in Codex. Reconnect
+existing MCP clients after changing tool registrations.
+
+## Local card development
+
+For a local checkout, configure the existing Codex MCP server to launch Bun with
+the absolute path to `services/mcp/server/index.ts` and set
+`SOLDY_MCP_LIVE_UI = "1"` in that server's environment. Reconnect once after
+switching entry points. Keep your existing API and workspace settings.
+
+With this flag, each MCP `resources/read` for a Marketing, Hooks, Recast or result
+card renders the current files in `web/src/`. Edit the template, CSS or browser
+JavaScript, then open a new card in the conversation. A mounted card keeps its
+current document and edits. A host that caches resources must request the URI
+again to pick up the changes. TypeScript tool or registration changes take
+effect on a fresh MCP process. Published installations default to a snapshot.
+
 ## Installation
 
-### Cursor / Claude Code (Recommended — via Skills)
+### OAuth HTTP for Codex, Claude Code and ChatGPT web
 
-The fastest way to set up the Soldy MCP in Cursor or Claude Code is to let the agent install it for you:
+Soldy hosts the workspace chooser and Allow/Deny screen. WorkOS AuthKit handles
+Soldy login. A connection grants one client access to one workspace. Start
+the connection in the MCP client so the login page can resume the request.
 
-```
+| Environment | MCP entry | OAuth issuer / API base |
+| --- | --- | --- |
+| Local slot 0 | `http://localhost:8083/mcp` | `http://localhost:8080` |
+| Staging, once deployed | `https://mcp-staging.soldy.ai/api/v1/mcp` | `https://api-staging.soldy.ai` |
+| Production, once deployed | `https://mcp.soldy.ai/api/v1/mcp` | `https://api.soldy.ai` |
+
+Use Node 22 LTS or newer. Build with `bun run build` and start with
+`bun run start:http`. For development, `bun run dev:http` loads the MCP
+service's `.env.local`. Use [the local environment example](config-examples/http.env.example)
+with the ports for your development slot.
+
+| Service | Required configuration |
+| --- | --- |
+| MCP | `SOLDY_MCP_URL`, `SOLDY_API_URL`, `SOLDY_WEB_URL`, `SOLDY_MCP_API_SECRET` |
+| Web | Existing AuthKit configuration and `NEXT_PUBLIC_CORE_API_URL` |
+| API | `SOLDY_MCP_ISSUER`, `SOLDY_MCP_URL`, `SOLDY_MCP_WEB_URL`, the same `SOLDY_MCP_API_SECRET`, and the existing Redis connection |
+
+Generate a random secret of at least 32 bytes for each environment. Store it
+on the API and MCP servers. The API checks it on the service-to-service token
+exchange, then issues a distinct short-lived bearer for the API. OAuth state,
+workspace grants and opaque tokens live in the API's existing Redis. The API
+validates that credential against the grant and current organization. Remote MCP
+fills workspace parameters from the grant and checks the workspace before
+returning references or polling Quick tasks. The API authorizes ID-only Recast
+template and task reads before returning private data or polling a provider.
+
+Connect locally with `codex mcp add soldy-local --url http://localhost:8083/mcp`.
+Run `codex mcp login soldy-local` to authorize that entry.
+In Claude Code, run `claude mcp add --transport http soldy <MCP_URL>` with the
+URL for your environment, then open `/mcp` to authorize. Complete Soldy login,
+choose an organization/workspace, then allow the connection. Deny returns
+`access_denied` to the same client. Reauthorize to change workspaces.
+The scoped connection exposes template browsing, Recast examples, image/video
+model discovery, workspace task reads and Quick Generation v2 creation. Use
+public HTTP(S) URLs in the existing `input_assets` slots. For remote Quick
+generation, Soldy uploads each reference and saves it in the authorized
+workspace before submitting the task. A saved upload can be reused with
+`{ "url": "...", "material_id": "mlib_..." }`. A failed upload stops
+submission. Files already saved remain in the workspace. The local API-key
+transport keeps its existing input behavior. Generation uses the organization's credits.
+
+ChatGPT web needs a publicly reachable HTTPS MCP URL. Route the MCP resource
+and its protected-resource metadata to MCP. The resource metadata points
+clients to the API's public `/.well-known/oauth-authorization-server` document.
+Route that document and `/api/v1/mcp-oauth/*` to Go API. The user's browser
+opens the Soldy web consent page and returns to the registered client callback.
+Loopback URLs are for desktop clients on the same machine.
+
+Call `show_recast_showcases` to browse published Studio templates from the configured API, three per page. Selecting a template opens its editable draft in the same card with the published template ID, original video, example images and output settings. The picker plays visible video previews muted. Switch between Explore and Trending or scroll for more templates in the same card. Saving shares the draft with hosts that support context updates or widget state. Otherwise it stays in the current card. View more opens Recast Studio in the configured web environment.
+
+
+
+### Optional creative workflow skill
+
+After connecting the server, you can install the `soldy` skill for guidance on
+using Soldy's creative tools. Run the installer and select `soldy`.
+
+```bash
 npx skills add https://github.com/solgers/soldy-mcp
 ```
 
-This installs the Soldy skill which auto-configures the MCP server and provides contextual guidance to the agent.
+### Claude Desktop, Cursor and Gemini CLI (stdio)
 
-### Claude Desktop / Cursor (Manual)
-
-Add to your MCP configuration (`claude_desktop_config.json` or `.cursor/mcp.json`):
+Add this entry to `claude_desktop_config.json`, `.cursor/mcp.json` or
+`~/.gemini/settings.json`, respectively.
 
 ```json
 {
@@ -29,13 +142,15 @@ Add to your MCP configuration (`claude_desktop_config.json` or `.cursor/mcp.json
 }
 ```
 
-### Claude Code
+### Claude Code or Codex (stdio)
 
 ```bash
 claude mcp add soldy -- npx -y @soldy_ai/mcp
 ```
 
-## Authentication
+For Codex, use `codex mcp add soldy -- npx -y @soldy_ai/mcp`.
+
+## Legacy stdio authentication
 
 No configuration needed: on first use the server opens your browser to log in
 to Soldy. Once you're signed in, an API key is created automatically and cached
@@ -70,9 +185,7 @@ Two one-shot generation paths — no projects, no conversational agent.
   (9:16, 16:9, 1:1, …)
 - Share generated Video Ads via public read-only links and browse render history
 
-## License
-
-Proprietary
+## Standalone Recast commands
 
 ### Recast Studio
 
@@ -110,3 +223,7 @@ numbered references from the new order. Supply an adjusted prompt if you remove
 a referenced image or want to mention a newly added image. Use an approved
 `max_credits` and a stable UUID v4. The tool returns a new evaluation ID to follow
 with `get_report`. Both finished videos remain available under the candidate.
+
+## License
+
+Proprietary

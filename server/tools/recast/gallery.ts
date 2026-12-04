@@ -1,0 +1,136 @@
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import type { SoldyAPIClient } from "../../api/client.js";
+import { createViewReader, mediaOrigins } from "../../ui/resources.js";
+import { listPublishedShowcases } from "./catalog.js";
+import { renderShowcaseGallery } from "./view.js";
+
+export const RECAST_GALLERY_URI = "ui://soldy/recast-showcases.html";
+export const RECAST_SHOWCASE_DESCRIPTION =
+  "Each call returns an interactive Recast showcase card for display in the conversation. Call once when the user asks to browse Soldy Recast showcases or wants to start a Soldy Recast without a reference video. The card shows up to three published showcases on the first page, with muted sample previews. Scroll inside the card for further pages or switch between Explore and Trending. Use it only to open the picker, and answer capability questions directly. For named-template lookup, use the Recast Studio catalog link. When the user supplies a reference video, use the Recast import workflow. Selecting a showcase opens its creation panel without starting generation or spending credits. View more opens the full catalog in Recast Studio.";
+
+function registerShowcaseResource(server: McpServer, studioUrl: string): void {
+  const mimeType = "text/html;profile=mcp-app";
+  const readHtml = createViewReader(() => renderShowcaseGallery(studioUrl));
+  server.registerResource(
+    "recast-showcases",
+    RECAST_GALLERY_URI,
+    {
+      mimeType,
+      description:
+        "Published Recast Studio showcases with video previews and an inline draft editor.",
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType,
+          text: readHtml(),
+          _meta: {
+            "openai/widgetCSP": {
+              resource_domains: mediaOrigins,
+              connect_domains: mediaOrigins,
+              redirect_domains: [new URL(studioUrl).origin, ...mediaOrigins],
+            },
+            ui: {
+              prefersBorder: true,
+              csp: {
+                resourceDomains: mediaOrigins,
+                connectDomains: mediaOrigins,
+              },
+            },
+          },
+        },
+      ],
+    }),
+  );
+}
+
+export function registerRecastGallery(
+  server: McpServer,
+  apiUrl: string,
+  webUrl: string,
+  client: SoldyAPIClient,
+): void {
+  const studioUrl = new URL("/app/recast-studio", webUrl).href;
+  registerShowcaseResource(server, studioUrl);
+  server.registerTool(
+    "read_recast_showcase_page",
+    {
+      title: "Recast catalog page",
+      description:
+        "Read a page of published Recast templates for the open picker.",
+      inputSchema: {
+        page: z.number().int().positive(),
+        catalog_type: z.enum(["explore", "trending"]),
+      },
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
+    },
+    async ({ page, catalog_type }) => ({
+      structuredContent: await listPublishedShowcases(
+        apiUrl,
+        page,
+        catalog_type,
+      ),
+      content: [],
+    }),
+  );
+  server.registerTool(
+    "show_recast_showcases",
+    {
+      title: "Soldy Recast Showcases",
+      description: RECAST_SHOWCASE_DESCRIPTION,
+      inputSchema: {
+        page: z.literal(1).default(1),
+        catalog_type: z.enum(["explore", "trending"]).default("explore"),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+      _meta: {
+        ui: { resourceUri: RECAST_GALLERY_URI },
+        "openai/outputTemplate": RECAST_GALLERY_URI,
+        "openai/toolInvocation/invoking": "Opening Recast showcases",
+        "openai/toolInvocation/invoked": "Opened Recast showcases",
+      },
+    },
+    async ({ page, catalog_type }) => {
+      const catalog = await listPublishedShowcases(apiUrl, page, catalog_type);
+      return {
+        content: [
+          {
+            type: "text",
+            text: [
+              catalog.showcases.length
+                ? `Recast Studio: ${catalog.page.total_count} published templates. Page ${catalog.page.page_index}.`
+                : "No published Recast showcases on this page.",
+              ...catalog.showcases.map((item) =>
+                [
+                  item.name,
+                  item.description,
+                  `Preview: ${item.video}`,
+                  `Reference: ${item.reference}`,
+                  item.prompt,
+                ]
+                  .filter(Boolean)
+                  .join("\n"),
+              ),
+              `View more in Recast Studio: ${studioUrl}`,
+            ].join("\n\n"),
+          },
+        ],
+        structuredContent: {
+          ...catalog,
+          catalog_type,
+          studioUrl,
+          can_upload: client.acceptsMaterialUpload,
+          can_browse_materials: client.acceptsMaterialLibrary,
+          can_generate: true,
+        },
+      };
+    },
+  );
+}

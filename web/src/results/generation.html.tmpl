@@ -1,0 +1,292 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Generation result</title>
+<style>
+:root{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;padding:12px;color:CanvasText;background:Canvas}
+header{display:flex;justify-content:space-between;margin-bottom:12px}#media{display:grid;gap:12px}figure{margin:0}img,video{display:block;width:100%;height:clamp(200px,65vw,440px);object-fit:contain;background:light-dark(#f5f5f4,#232323);border-radius:12px}
+p{margin:4px 0}#status:empty{display:none}
+
+[hidden]{display:none!important}button{font:inherit;cursor:pointer;margin:6px 6px 0 0}button:disabled{cursor:wait}
+.generation-panel:has(.studio-result:empty) {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  min-height: clamp(160px, 35vw, 260px);
+  padding: 20px;
+  border-radius: 12px;
+  background: light-dark(#f5f5f4,#232323);
+}
+.generation-panel:focus {
+  outline: none;
+}
+.generation-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.generation-panel:has(.generation-status[aria-busy="true"]) {
+  aspect-ratio: var(--generation-ratio, 16 / 9);
+  max-height: 440px;
+}
+.generation-loader {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: light-dark(#f3f3f3, #232528);
+  pointer-events: none;
+}
+.generation-panel:has(.generation-status[aria-busy="true"]) .generation-loader {
+  display: block;
+}
+.generation-loader svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.generation-loader circle {
+  fill: light-dark(#202020, #f3f3f3);
+  opacity: 0.045;
+  animation: generation-dot-sweep 1.8s ease-in-out infinite both;
+}
+@keyframes generation-dot-sweep {
+  0%,
+  100% {
+    opacity: 0.045;
+  }
+  50% {
+    opacity: 0.36;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .generation-loader circle {
+    animation: none;
+    opacity: 0.13;
+  }
+}
+.generation-status[aria-busy="true"] {
+  position: absolute;
+  inset-inline-start: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 16px;
+  border: 1px solid light-dark(#ffffffb3, #ffffff1a);
+  border-radius: 999px;
+  background: light-dark(#ffffffd1, #242527e6);
+  backdrop-filter: blur(12px);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+.generation-panel:has(.studio-result:not(:empty)) .generation-status {
+  justify-content: flex-start;
+}
+.generation-panel .generation-refresh {
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+.generation-panel .studio-result video {
+  display: block;
+  max-height: 440px;
+  background: light-dark(#f5f5f4,#232323);
+}
+</style></head><body><header id="studio-heading" hidden><span id="studio-name"></span><b>Soldy</b></header><section><div class="generation-loader" aria-hidden="true"><svg></svg></div><p class="generation-status" id="status" role="status">Loading result…</p><main class="studio-result" id="media"></main></section><button id="refresh" hidden>Refresh status</button>
+<script>
+(() => {
+ const parentWindow = window.parent, status = document.getElementById('status'), media = document.getElementById('media');
+  function observeGenerationLoader(generationLoader) {
+    const loaderDots = generationLoader.querySelector("svg");
+    const loaderResize = new ResizeObserver(([{ contentRect }]) => {
+      const { width, height } = contentRect;
+      if (!width || !height) return;
+      const inset = Math.min(42, Math.max(24, width * 0.07));
+      const gridWidth = Math.max(0, width - inset * 2);
+      const gridHeight = Math.max(0, height - inset * 2);
+      const columns = Math.max(2, Math.floor(gridWidth / 24) + 1);
+      const rows = Math.max(2, Math.floor(gridHeight / 24) + 1);
+      const dots = document.createDocumentFragment();
+      for (let row = 0; row < rows; row++) {
+        for (let column = 0; column < columns; column++) {
+          const dot = document.createElementNS(
+            loaderDots.namespaceURI,
+            "circle",
+          );
+          dot.setAttribute(
+            "cx",
+            String(inset + (column * gridWidth) / (columns - 1)),
+          );
+          dot.setAttribute(
+            "cy",
+            String(inset + (row * gridHeight) / (rows - 1)),
+          );
+          dot.setAttribute("r", "1.15");
+          dot.style.animationDelay = `${((column + row) * 1.8) / (columns + rows - 2)}s`;
+          dots.append(dot);
+        }
+      }
+      loaderDots.setAttribute("viewBox", `0 0 ${width} ${height}`);
+      loaderDots.replaceChildren(dots);
+    });
+    loaderResize.observe(generationLoader);
+    return loaderResize;
+  }
+ const loaderObserver = observeGenerationLoader(document.querySelector(".generation-loader"));
+ const origins = {{mediaOrigins}};
+ const refresh = document.getElementById('refresh');
+ const active = new Set(['pending','queued','running','processing','in_progress','generating','submitted']);
+ let parentOrigin, taskId, statusTool, taskArgs, snapshot, timer, timeout, request, sequence = 1, remaining = 90, disposed = false;
+ let hostCapabilities = {};
+ const hostRequests = new Map();
+ const downloadHost = {
+   capabilities: () => hostCapabilities,
+   call(method, params) {
+     const id = ++sequence;
+     return new Promise((resolve, reject) => {
+       const timer = setTimeout(() => {
+         hostRequests.delete(id);
+         reject(new Error('Client did not respond'));
+       }, 60000);
+       hostRequests.set(id, {resolve,reject,timer});
+       send({id,method,params});
+     });
+   },
+ };
+ function clearRequest() {
+   clearTimeout(timeout);
+   request = undefined;
+   refresh.disabled = false;
+ }
+ function paused() {
+   clearRequest();
+   status.setAttribute('aria-busy','false');
+   refresh.hidden=false;
+   status.textContent = 'Automatic updates are unavailable. Refresh to check progress.';
+ }
+ async function poll() {
+   if (disposed || request || !taskId || !active.has(snapshot?.status)) return;
+   clearTimeout(timer);
+   request = ++sequence;
+   refresh.disabled = true;
+   timeout = setTimeout(paused, 15000);
+   if (!hostCapabilities.serverTools && window.openai?.callTool) {
+     const id = request;
+     try {
+       const value = await window.openai.callTool(statusTool, taskArgs);
+       if (disposed || request !== id) return;
+       clearRequest();
+       if (value.isError || value.structuredContent?.task_id !== taskId) paused();
+       else render(value, true);
+     } catch { if (request===id && !disposed) paused(); }
+   } else send({id:request,method:'tools/call',params:{name:statusTool,arguments:taskArgs}});
+ }
+ refresh.addEventListener('click',()=>{remaining=90;poll();});
+ function dispose() {
+   disposed = true;
+   loaderObserver.disconnect();
+   clearTimeout(timer);
+   clearRequest();
+   for(const entry of hostRequests.values()){
+     clearTimeout(entry.timer);
+     entry.reject(new Error('Card closed'));
+   }
+   hostRequests.clear();
+   document.querySelectorAll('video').forEach(v=>v.pause());
+ }
+ window.addEventListener('pagehide',dispose);
+
+ function send(message) { parentWindow.postMessage({jsonrpc:'2.0',...message},parentOrigin && parentOrigin !== 'null' ? parentOrigin : '*'); }
+ function safe(value) { try { const url=new URL(value);return origins.includes(url.origin) && !url.username && !url.password; } catch { return false; } }
+ function render(result, fromPoll = false) {
+   const data=result?.structuredContent;
+   if (disposed) return;
+   if (!data) {
+     if (!snapshot) status.textContent='Could not load the task result.';
+     return;
+   }
+   if (taskId && taskId !== data.task_id) return;
+   const sourceTool = data.status_tool ?? (data.share_url && /^sdtask_/.test(data.task_id) ? 'get_marketing_generation' : data.project_url && data.task_id === data.id ? 'get_recast_generation' : undefined);
+   const quick = sourceTool === 'get_quick_task' && ['video','image'].includes(data.kind);
+   if (!taskId && (quick || ['get_marketing_generation','get_recast_generation'].includes(sourceTool)) && typeof data.task_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(data.task_id)) {
+     taskId=data.task_id; statusTool=sourceTool;
+     taskArgs=quick ? {task_id:taskId,media_type:data.kind} : {task_id:taskId};
+     document.querySelector('section').classList.add('generation-panel');
+     document.getElementById('studio-name').textContent = quick ? 'Quick Generator' : sourceTool === 'get_recast_generation' ? 'Recast / Video generation' : 'Marketing / Ad generation';
+     document.getElementById('studio-heading').hidden = false;
+   }
+   if (!taskId && active.has(data.status)) {
+     status.setAttribute('aria-busy','false');
+     status.textContent='Could not identify this task. Reopen its result using the original task ID.';
+     return;
+   }
+   if (snapshot && ['succeeded','failed','cancelled','canceled'].includes(snapshot.status) && active.has(data.status)) return;
+   const raw = data.result?.target_url;
+   const candidates = [...(Array.isArray(data.urls) ? data.urls : []), ...(taskId ? (Array.isArray(raw) ? raw : [raw]) : [])];
+   const urls = [...new Set(candidates.filter(safe))];
+   const signature = JSON.stringify([data.status,urls,data.error,data.poster]);
+   if (snapshot?.signature===signature && !fromPoll) return;
+   const changed = snapshot?.signature!==signature;
+   snapshot={status:data.status,signature};
+   clearTimeout(timer);
+   const waiting = active.has(data.status);
+   status.setAttribute('aria-busy',String(waiting && !!taskId && remaining>0));
+   refresh.hidden=true;
+   if (waiting && taskId && remaining===0) refresh.hidden=false;
+   if (waiting && taskId && !request && remaining>0) {
+     timer=setTimeout(()=>{remaining--;poll();},5000);
+   }
+   if (!waiting) clearRequest();
+   if (!changed && !waiting) return;
+   media.replaceChildren();
+   if (data.status !== 'succeeded') {
+     const label = {pending:'Queued',queued:'Queued',failed:'Generation failed',cancelled:'Canceled',canceled:'Canceled'};
+     const currentLabel = waiting && taskId ? 'Generating' : label[data.status];
+     status.textContent=data.error || currentLabel || ('Task status · '+data.status);
+     return;
+   }
+   status.textContent=urls.length ? 'Generation complete' : 'Generation complete. No media preview is available.';
+   urls.forEach((url,i)=>{
+     const isVideo=data.kind==='video',figure=document.createElement('figure'), tag=document.createElement(isVideo?'video':'img');
+     const title=(isVideo?'Video':'Image')+' '+(i+1);
+     if(isVideo){tag.controls=true;tag.playsInline=true;tag.preload='metadata';if(safe(data.poster)) tag.poster=data.poster;}
+     else {tag.alt=title;tag.loading=i===0?'eager':'lazy';}
+     tag.addEventListener('error',()=>{tag.hidden=true;const msg=document.createElement('p');msg.textContent='Preview unavailable.';tag.replaceWith(msg);});
+     tag.src=url;
+     const download=typeof SoldyDownload!=='undefined'&&SoldyDownload.control(url,isVideo?'video':'image',i,data.task_id,downloadHost);
+     figure.append(tag);
+     if(download) figure.append(download);
+     media.append(figure);
+   });
+ }
+ window.addEventListener('message',event=>{
+   if(event.source!==parentWindow || (parentOrigin && event.origin!==parentOrigin)) return;
+   const m=event.data;if(!m || m.jsonrpc!=='2.0') return;
+   if(m.id===1 && m.result){parentOrigin=event.origin;hostCapabilities=m.result.hostCapabilities||{};send({method:'ui/notifications/initialized',params:{}});new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:document.body.scrollHeight}})).observe(document.body);}
+   const entry=hostRequests.get(m.id);
+   if(entry){
+     clearTimeout(entry.timer);
+     hostRequests.delete(m.id);
+     if(m.error) entry.reject(new Error(m.error.message));
+     else entry.resolve(m.result);
+     return;
+   }
+   if(request && m.id===request){
+     clearRequest();
+     if(m.error || m.result?.isError || m.result?.structuredContent?.task_id!==taskId) paused();
+     else render(m.result,true);
+   }
+   if(m.method==='ui/notifications/tool-result')render(m.params);
+   if(m.method==='ui/resource-teardown'){dispose();send({id:m.id,result:{}});}
+ });
+ if(window.openai?.toolOutput)render({structuredContent:window.openai.toolOutput});
+ window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.toolOutput)render({structuredContent:e.detail.globals.toolOutput});});
+ send({id:1,method:'ui/initialize',params:{appInfo:{name:'Soldy results',version:'1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
+})();
+</script></body></html>

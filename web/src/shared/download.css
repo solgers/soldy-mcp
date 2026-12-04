@@ -1,0 +1,31 @@
+.result-download {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-block: 8px;
+}
+
+.result-download-button {
+  border: 1px solid CanvasText;
+  border-radius: 999px;
+  background: CanvasText;
+  color: Canvas;
+  padding: 6px 14px;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.result-download-button:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+.result-download-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.result-download [role="status"] {
+  font-size: 12px;
+}

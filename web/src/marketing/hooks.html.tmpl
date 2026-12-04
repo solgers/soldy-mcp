@@ -1,0 +1,21 @@
+<dialog id="hook-dialog" class="media-dialog" aria-labelledby="hook-title">
+  <div class="dialog-shell">
+    <header class="dialog-heading"><h2 id="hook-title">Hooks</h2><button id="hook-close" type="button" class="icon-button" aria-label="Close hook picker">×</button></header>
+    <div class="dialog-scroll">
+      <div id="hook-intro"></div>
+      <p id="hook-message" class="dialog-message" role="status"></p>
+      <button type="button" id="hook-retry" hidden>Retry</button>
+      <div id="hook-grid" class="hook-grid"></div>
+      <footer class="preset-footer" id="hook-pages" hidden><div class="preset-pages"><button type="button" id="hook-prev">Previous</button><span id="hook-page" aria-live="polite"></span><button type="button" id="hook-next">Next</button></div></footer>
+    </div>
+  </div>
+</dialog>
+<template id="hook-intro-template">
+  <div class="hook-intro">
+    <div>
+      <h2>Pick a hook for your ad</h2>
+      <p>Preview the opening shots and pick one for your ad.</p>
+    </div>
+    <div class="hook-intro-art" aria-hidden="true"></div>
+  </div>
+</template>

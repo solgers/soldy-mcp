@@ -1,0 +1,263 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { OAuthExchangeError, type OAuthIdentity } from "../auth/soldy.js";
+import type { McpLog } from "../logging.js";
+import { createServer } from "../server.js";
+
+interface TransportConfig {
+  issuer: string;
+  resource: string;
+  apiUrl: string;
+  webUrl: string;
+  allowedOrigins?: string[];
+  log?: McpLog;
+}
+
+function identityKey(identity: OAuthIdentity): string {
+  return JSON.stringify([
+    identity.sub,
+    identity.org_id,
+    identity.client_id,
+    identity.sid,
+  ]);
+}
+
+type Authorization = {
+  authorize(
+    token: string,
+  ): Promise<{ identity: OAuthIdentity; apiToken: string }>;
+  scopes: string[];
+};
+
+export function createHttpMCPServer(
+  config: TransportConfig,
+  oauth: Authorization,
+) {
+  const context = new AsyncLocalStorage<{ apiToken: string }>();
+  const endpoint = new URL(config.resource);
+  const metadataPath = `/.well-known/oauth-protected-resource${endpoint.pathname === "/" ? "" : endpoint.pathname}`;
+  const metadataUrl = new URL(metadataPath, endpoint).href;
+  const metadataRoot = "/.well-known/oauth-protected-resource";
+  const sessions = new Map<
+    string,
+    {
+      transport: StreamableHTTPServerTransport;
+      server: ReturnType<typeof createServer>["server"];
+      identity: string;
+      touchedAt: number;
+    }
+  >();
+
+  function json(res: ServerResponse, status: number, body: unknown): void {
+    res.writeHead(status, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(body));
+  }
+
+  async function handle(
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string,
+  ): Promise<void> {
+    const origin = req.headers.origin;
+    if (
+      origin &&
+      ![endpoint.origin, ...(config.allowedOrigins ?? [])].includes(origin)
+    ) {
+      json(res, 403, { error: "Origin is not allowed" });
+      return;
+    }
+    if (origin) res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "Mcp-Session-Id, WWW-Authenticate, Mcp-Protocol-Version",
+    );
+    if (req.method === "OPTIONS") {
+      res
+        .writeHead(204, {
+          "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+          "Access-Control-Allow-Headers":
+            "Authorization, Content-Type, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
+        })
+        .end();
+      return;
+    }
+    if (
+      (path === metadataPath || path === metadataRoot) &&
+      req.method === "GET"
+    ) {
+      json(res, 200, {
+        resource: config.resource,
+        authorization_servers: [config.issuer],
+        bearer_methods_supported: ["header"],
+        scopes_supported: oauth.scopes,
+        resource_name: "Soldy AI",
+      });
+      return;
+    }
+    if (path !== endpoint.pathname) {
+      json(res, 404, { error: "Not found" });
+      return;
+    }
+    const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    let identity: OAuthIdentity;
+    let apiToken: string;
+    try {
+      if (!token) throw new OAuthExchangeError(401);
+      ({ identity, apiToken } = await oauth.authorize(token));
+    } catch (error) {
+      const status = error instanceof OAuthExchangeError ? error.status : 503;
+      if (status === 401) {
+        res.setHeader(
+          "WWW-Authenticate",
+          `Bearer resource_metadata="${metadataUrl}", error="invalid_token"`,
+        );
+      }
+      json(res, status, {
+        error:
+          status === 401
+            ? "OAuth authorization is required"
+            : "Soldy authorization is temporarily unavailable",
+      });
+      return;
+    }
+    const sessionId = req.headers["mcp-session-id"];
+    if (Array.isArray(sessionId)) {
+      json(res, 400, { error: "Invalid session header" });
+      return;
+    }
+    let session = sessionId ? sessions.get(sessionId) : undefined;
+    if (sessionId && !session) {
+      json(res, 404, { error: "MCP session expired; reconnect" });
+      return;
+    }
+    if (session && session.identity !== identityKey(identity)) {
+      json(res, 403, { error: "MCP session belongs to another authorization" });
+      return;
+    }
+    if (!session && req.method !== "POST") {
+      json(res, 400, { error: "Initialize an MCP session first" });
+      return;
+    }
+    if (!session) {
+      if (sessions.size >= 1000) {
+        json(res, 503, { error: "MCP session capacity reached" });
+        return;
+      }
+      const { server } = createServer(
+        config.apiUrl,
+        async () => {
+          const auth = context.getStore();
+          if (!auth) throw new Error("No request-scoped OAuth authorization");
+          return auth.apiToken;
+        },
+        config.webUrl,
+        undefined,
+        {
+          bearer: true,
+          requireWorkspaceSelection: true,
+          authorizedWorkspace: {
+            id: identity.workspace,
+            name: identity.workspaceName,
+          },
+        },
+      );
+      const entry = {
+        server,
+        identity: identityKey(identity),
+        touchedAt: Date.now(),
+        transport: new StreamableHTTPServerTransport({
+          sessionIdGenerator: randomUUID,
+          onsessioninitialized: (id) => {
+            sessions.set(id, entry);
+          },
+          onsessionclosed: (id) => {
+            sessions.delete(id);
+            void entry.server.close();
+          },
+          // A tool can ask for input while its request is still in flight.
+          enableJsonResponse: false,
+        }),
+      };
+      await server.connect(entry.transport);
+      session = entry;
+    }
+    session.touchedAt = Date.now();
+    const current = session;
+    res.once("close", () => {
+      if (!current.transport.sessionId) void current.server.close();
+    });
+    await context.run({ apiToken }, () =>
+      current.transport.handleRequest(req, res),
+    );
+  }
+
+  const http = createHttpServer((req, res) => {
+    const startedAt = performance.now();
+    let route = "<unmatched>";
+    res.once("close", () => {
+      const { log } = config;
+      if (!log) return;
+      const status = res.headersSent ? res.statusCode : 0;
+      const healthyProbe =
+        status === 200 &&
+        res.writableFinished &&
+        req.method === "GET" &&
+        route === metadataPath &&
+        /^(kube-probe\/|GoogleHC\/)/.test(req.headers["user-agent"] ?? "");
+      if (healthyProbe) return;
+      const level =
+        status >= 500
+          ? "ERROR"
+          : status >= 400 || !res.writableFinished
+            ? "WARN"
+            : "INFO";
+      const latency = (performance.now() - startedAt).toFixed(1);
+      const result = res.writableFinished ? "" : " | Connection closed early";
+      log(
+        level,
+        `Method: ${req.method} | Path: ${route} | Status: ${status} | Latency: ${latency}ms${result}`,
+      );
+    });
+    async function dispatch() {
+      // Never use forwarded/untrusted Host headers to build OAuth endpoints.
+      const path = new URL(req.url ?? "/", endpoint.origin).pathname;
+      if (
+        path === endpoint.pathname ||
+        path === metadataPath ||
+        path === metadataRoot
+      ) {
+        route = path;
+      }
+      await handle(req, res, path);
+    }
+    void dispatch().catch(() => {
+      if (!res.headersSent) json(res, 500, { error: "MCP request failed" });
+      else res.end();
+    });
+  });
+  const cleanup = setInterval(() => {
+    for (const [id, session] of sessions) {
+      if (Date.now() - session.touchedAt > 60 * 60 * 1000) {
+        sessions.delete(id);
+        void session.server.close();
+      }
+    }
+  }, 60000);
+  cleanup.unref();
+  http.once("close", () => {
+    clearInterval(cleanup);
+    for (const session of sessions.values()) void session.server.close();
+    sessions.clear();
+  });
+  return http;
+}

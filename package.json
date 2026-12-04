@@ -11,17 +11,21 @@
     "soldy-recast-internal-mcp": "./dist/recast-internal.js"
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsx src/index.ts",
+    "build": "node scripts/build.mjs",
+    "dev": "tsx server/index.ts",
     "start": "node dist/index.js",
-    "lint": "biome check src/ tests/",
-    "lint:fix": "biome check --write src/ tests/",
-    "test:recast": "tsc && node --test tests/recast.test.mjs",
-    "test:smoke": "tsc && tsx tests/smoke.ts"
+    "start:http": "node dist/http.js",
+    "dev:http": "node --env-file-if-exists=.env.local --import tsx server/http.ts",
+    "lint": "biome check src/ server/ tests/ scripts/ web/src/",
+    "lint:fix": "biome check --write src/ server/ tests/ scripts/ web/src/",
+    "test:package": "bun run build && tsx tests/package.ts",
+    "test:smoke": "tsc && tsx tests/smoke.ts",
+    "test:recast": "bun run build && node --test tests/recast.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@types/node": "^22.0.0",
+    "ipaddr.js": "2.4.0",
     "typescript": "^5.7.0",
     "ws": "^8.20.0",
     "zod": "^4.0.0"
@@ -32,8 +36,10 @@
   },
   "files": [
     "dist",
-    "skills/soldy-recast-admin/SKILL.md",
-    "README.md"
+    "web/src",
+    "README.md",
+    "config-examples",
+    "skills/soldy-recast-admin/SKILL.md"
   ],
   "repository": {
     "type": "git",

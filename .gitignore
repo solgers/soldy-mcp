@@ -3,6 +3,11 @@ node_modules/
 
 # Build output
 dist/
+# Local inventory generated from MCP tools/list.
+/docs/tools.md
+# Generated compatibility views for already-running pre-rename MCP connections.
+web/src/marketing/draft.*
+web/src/recast/draft.*
 
 # Environment / secrets
 .env

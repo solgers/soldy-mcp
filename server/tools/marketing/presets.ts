@@ -1,0 +1,82 @@
+import { randomUUID } from "node:crypto";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { marketingDurationPolicy, marketingInputs } from "./inputs.js";
+import type { PlannedTemplate } from "./register.js";
+
+export function registerMarketingPresets(
+  server: McpServer,
+  catalog: () => Promise<{ items: PlannedTemplate[] } | { error: string }>,
+  webUrl: string,
+) {
+  const uri = "ui://soldy/marketing-studio.html";
+  server.registerTool(
+    "show_marketing_presets",
+    {
+      title: "Marketing Studio · Ad templates",
+      description:
+        "Each call returns an interactive Marketing ad-template picker in the conversation. Call once when the user wants to browse, reopen or change published ad templates. The picker initially shows three samples in catalog order. Browse categories and scroll for more in the same card. Selecting a template opens its Marketing creation panel with the existing product, presenter, Hook, requirements and settings. The gallery stays unfiltered, and Hook compatibility is checked after selection. Use list_marketing_templates for lookup, matching or workflow data. Use open_marketing_studio for an already selected template. Browsing and selecting never starts generation or spends credits.",
+      inputSchema: {
+        ...marketingInputs,
+        page: z.number().int().min(1).max(100).default(1),
+        selected_template_id: z.string().min(1).optional(),
+        duration_policy: marketingDurationPolicy
+          .default("adjust")
+          .describe(
+            "Use required with settings.duration only if the user insists on that exact duration. The picker otherwise adjusts inherited durations to fit the selected template and Hook.",
+          ),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+      _meta: {
+        ui: { resourceUri: uri },
+        "openai/outputTemplate": uri,
+        "openai/widgetAccessible": true,
+        "openai/toolInvocation/invoking": "Opening Marketing presets",
+        "openai/toolInvocation/invoked": "Opened Marketing presets",
+      },
+    },
+    async ({
+      page,
+      selected_template_id,
+      duration_policy,
+      ...configuration
+    }) => {
+      const response = await catalog();
+      if ("error" in response) throw Error(response.error);
+      const templates = response.items.slice((page - 1) * 3, page * 3);
+      const has_next = page * 3 < response.items.length;
+      const studio_url = new URL("/app/video-ads", webUrl).href;
+      return {
+        structuredContent: {
+          view_id: randomUUID(),
+          mode: "marketing-presets",
+          templates,
+          configuration,
+          selected_template_id,
+          duration_policy,
+          page,
+          has_next,
+          studio_url,
+        },
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              templates,
+              page,
+              duration_policy,
+              has_next,
+              studio_url,
+              next_step:
+                "After the user selects a template, call open_marketing_studio with the existing configuration, duration_policy and inherit_hook: true. Review Hook compatibility in the creation panel.",
+            }),
+          },
+        ],
+      };
+    },
+  );
+}

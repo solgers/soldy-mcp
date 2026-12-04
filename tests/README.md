@@ -2,11 +2,7 @@
 
 Stdio integration test for the Soldy MCP server. Spawns the built server
 (`dist/index.js`) as a subprocess, connects a real MCP `Client`, and exercises
-every registered tool in a safe order.
-
-The server exposes two one-shot paths only — **Quick Create** (`video_*` /
-`image_*`) and **Marketing Studio** (`seedance_*`). There are no projects,
-brands, materials, or a conversational agent.
+read-only operations against the configured API.
 
 ## Setup
 
@@ -25,14 +21,17 @@ SOLDY_API_KEY=<your-key> \
 
 The `test:smoke` script runs `tsc` (to emit `dist/`) and then `tsx tests/smoke.ts`.
 
+## Distribution check
+
+Run `bun run test:package` to build and unpack the distributable, start its declared stdio executable outside the checkout and read its HTML resources. This check runs before publication and uses no credentials or paid API calls.
+
 ## What always runs
 
 Read-only & cheap endpoints:
 
 - `list_tools`
-- Quick Create: `video_list_models`, `image_list_models` (registry drift check),
-  `video_list_tasks`, `image_list_tasks`
-- Marketing Studio: `list_seedance_history`, `list_video_ad_templates`
+- Quick Generator: `list_quick_models` and `list_quick_tasks`, each exercised with both media types.
+- Marketing Studio: `list_marketing_generations`, `list_marketing_templates`
   (template drift check)
 
 ## What is skipped
@@ -41,7 +40,7 @@ The `_generate` tools spend credits and take minutes, so they are skipped by
 default. Run them manually with the argument shapes printed in the skip notes:
 
 - `video_generate`, `image_generate`
-- `seedance_generate`
+- `generate_marketing_video`
 
 ## Exit code
 

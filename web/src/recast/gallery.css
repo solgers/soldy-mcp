@@ -1,0 +1,109 @@
+.recast-image-key {
+  display: block;
+  padding: 4px 4px 0;
+  color: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+}
+.recast-prompt-input {
+  position: relative;
+}
+.recast-prompt-field {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface);
+}
+#recast-prompt-preview,
+#user-input {
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 0;
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  scrollbar-gutter: stable;
+}
+#recast-prompt-preview {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--fg);
+}
+#recast-prompt-preview mark {
+  color: light-dark(#155ac8, #91baff);
+  background: light-dark(#eaf2ff, #243955);
+  border-radius: 4px;
+}
+#user-input,
+#user-input:focus {
+  position: relative;
+  border-radius: inherit;
+  color: transparent;
+  caret-color: var(--fg);
+  background: transparent;
+}
+@media (forced-colors: active) {
+  #user-input,
+  #user-input:focus {
+    color: CanvasText;
+    background: Canvas;
+  }
+  #recast-prompt-preview {
+    visibility: hidden;
+  }
+}
+.recast-image-mentions {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  bottom: calc(100% + 4px);
+  max-height: min(208px, 35vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 6px 20px light-dark(#00000014, #00000059);
+}
+.recast-image-option {
+  display: grid;
+  grid-template-columns: 32px max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  color: var(--fg);
+  font-size: 12px;
+}
+.recast-image-option[aria-selected="true"],
+.recast-image-option:hover {
+  background: var(--surface);
+}
+.recast-image-option .thumbnail {
+  position: relative;
+  display: block;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--line);
+  color: transparent;
+}
+.recast-image-option img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.recast-image-option-name {
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

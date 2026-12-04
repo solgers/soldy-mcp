@@ -1,0 +1,3 @@
+processes:
+  mcp:
+    is_disabled: "false"
