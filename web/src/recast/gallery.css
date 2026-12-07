@@ -55,3 +55,42 @@
     visibility: hidden;
   }
 }
+
+#recast-free-option:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+#recast-free {
+  appearance: none;
+  position: relative;
+  width: 26px;
+  height: 15px;
+  border: 1px solid var(--line, #ddd);
+  background: #e5e5e5;
+  border-radius: 12px;
+  margin: 0;
+  cursor: inherit;
+}
+#recast-free:checked {
+  background: #171717;
+}
+#recast-free::after {
+  content: "";
+  position: absolute;
+  inset: 1px auto auto 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: white;
+}
+#recast-free:checked::after {
+  transform: translateX(11px);
+}
+#recast-free-count {
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: #275feb;
+  background: #eff6ff;
+}

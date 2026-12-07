@@ -57,7 +57,7 @@ const modes: Array<{ name: string; auth: ClientAuthOptions }> = [
     auth: { bearer: true, requireWorkspaceSelection: true },
   },
   {
-    name: "绑定工作区 HTTP",
+    name: "Workspace-bound HTTP",
     auth: {
       bearer: true,
       authorizedWorkspace: { id: "wsp_catalog", name: "Catalog" },
@@ -104,7 +104,7 @@ function visibility(tool: Tool) {
   if (Array.isArray(ui.visibility)) return ui.visibility.join(" + ");
   return tool._meta?.["openai/widgetAccessible"] === true
     ? "model + app"
-    : "model（未显式声明卡片权限）";
+    : "model (app access unspecified)";
 }
 function link(name: string) {
   const source = sources.get(name);
@@ -116,85 +116,103 @@ function link(name: string) {
 }
 function group(tool: Tool) {
   const path = sources.get(tool.name)?.path ?? "";
-  if (path.includes("/marketing/")) return "Marketing Studio 与 Hooks";
+  if (path.includes("/marketing/")) return "Marketing Studio and Hooks";
   if (path.includes("/recast/")) return "Recast Studio";
-  if (path.includes("/assets/")) return "素材与人物";
+  if (path.includes("/assets/")) return "Assets and avatars";
   if (path.endsWith("/quick.ts")) return "Quick Generator";
-  return "工作区与其他";
+  return "Workspace and utilities";
 }
 const purposes: Record<string, string> = {
-  list_marketing_templates: "读取已发布广告模板、素材要求和默认设置",
-  show_marketing_presets: "打开广告模板卡片，选中后进入创作面板",
-  open_marketing_studio: "打开并预填广告创作面板",
-  quote_marketing_generation: "校验广告配置并取得限时积分报价",
-  generate_marketing_video: "按用户确认的报价提交一次广告生成",
-  get_marketing_generation: "查询广告任务、费用和结果，展示成片",
+  load_skill: "Read the Studio entry guide or a workflow reference",
+  list_marketing_templates:
+    "List published ad templates, required assets and defaults",
+  show_marketing_presets:
+    "Browse ad templates and open the selected template in the editor",
+  open_marketing_studio:
+    "Open the ad editor with the selected assets and settings",
+  quote_marketing_generation:
+    "Validate the ad configuration and estimate its cost in credits",
+  generate_marketing_video: "Submit one ad with the approved settings",
+  get_marketing_generation: "Check an ad task, its cost and its result",
   get_studio_generation_status:
-    "读取 Marketing 或 Recast 任务状态及可用结果，不打开卡片",
-  list_marketing_generations: "分页读取广告生成历史",
-  list_hook_presets: "读取开场数据，按模板标注或筛选兼容项",
-  show_hook_presets: "展示 Hook 卡片，选中后进入兼容的广告面板",
-  show_recast_showcases: "展示已发布复刻样片，默认每组三个",
-  show_recast_video_upload: "附件不可读时打开 Recast 原片选择器",
-  upload_recast_video_part: "卡片分段上传原片并导入当前工作区",
-  import_recast_video: "沿用对话附件、本地文件或 HTTPS 视频作为复刻原片",
-  get_recast_reference: "查询原片导入进度和可用模板 ID",
-  quote_recast_generation: "按原片与替换素材取得真实积分报价",
-  generate_recast_video: "按用户确认的报价提交一次复刻生成",
-  get_recast_generation: "按复刻任务 ID 查询状态、费用和结果",
-  list_studio_materials: "分页浏览上传图片或成功生成的图片",
-  upload_studio_material: "接收卡片上传的图片字节并返回素材引用",
-  product_upload_images: "上传本地商品图，返回可访问的图片链接",
-  product_parse_url: "解析商品页面中的信息和素材，不创建商品",
-  product_create: "创建可复用的商品库对象",
-  product_update: "更新已有商品库对象",
-  product_delete: "删除商品库对象",
-  avatar_search: "搜索已有 Avatar 或按 ID 读取人物及可用于生成的引用",
-  avatar_upload: "上传本地人物图并创建用户 Avatar",
-  list_workspaces: "读取当前授权组织下可访问的工作区",
-  select_workspace: "选择连接使用的工作区，不跨越授权组织",
-  image_generate: "直接提交图片生成，可能消耗积分",
-  video_generate: "直接提交视频生成，可能消耗积分",
-  list_quick_models: "按图片或视频查询可用模型与参数",
-  get_quick_task: "读取指定任务的状态并展示生成结果",
-  list_quick_tasks: "按媒体类型分页浏览生成历史",
-  retry_quick_task: "重试符合条件的终态任务，可能产生新的积分消耗",
-  delete_quick_task: "软删除指定的终态任务记录",
-  get_quick_task_lineage: "查看任务的历次重试记录",
+    "Read a Marketing or Recast task status and result without opening a card",
+  list_marketing_generations: "Browse ad generation history by page",
+  list_hook_presets:
+    "List openings and their compatibility with the selected ad template",
+  show_hook_presets:
+    "Browse openings and open a compatible ad draft with the selected Hook",
+  show_recast_showcases:
+    "Browse published Recast examples, three on the first page",
+  open_recast_studio: "Open Recast Studio with the selected original and edits",
+  import_recast_video:
+    "Import an original from a chat attachment, a local file or an HTTPS video URL",
+  get_recast_reference:
+    "Check import progress and get the template ID when ready",
+  quote_recast_generation:
+    "Estimate the cost of remaking an original with the selected replacements",
+  generate_recast_video:
+    "Submit one Recast with the approved settings and billing option",
+  get_recast_generation:
+    "Check a Recast task, its cost and its result by task ID",
+  list_studio_materials:
+    "Browse uploaded images or completed image generations by page",
+  upload_studio_material:
+    "Upload an image from a card and return its material reference",
+  product_upload_images:
+    "Upload local product images and return accessible image URLs",
+  product_parse_url:
+    "Extract product details and media from a product page without creating a library entry",
+  product_create: "Create a reusable product in the library",
+  product_update: "Update an existing library product",
+  product_delete: "Delete a library product",
+  avatar_search:
+    "Find presenters by search or ID and return their generation references",
+  avatar_upload: "Upload a local presenter image and create a user Avatar",
+  list_workspaces: "List workspaces available in the authorized organization",
+  select_workspace: "Select a workspace within the authorized organization",
+  image_generate: "Submit an image generation that may spend credits",
+  video_generate: "Submit a video generation that may spend credits",
+  list_quick_models: "List available models and parameters by media type",
+  get_quick_task: "Read a task status and show its result",
+  list_quick_tasks: "Browse generation history by media type and page",
+  retry_quick_task:
+    "Retry an eligible terminal task, which may spend additional credits",
+  delete_quick_task: "Soft-delete a terminal task record",
+  get_quick_task_lineage: "Read the attempts in a task’s retry history",
 };
 const lines = [
-  "# Soldy MCP Tool 清单",
+  "# Soldy MCP tool catalog",
   "",
-  "此页从当前本地源码启动 MCP，实际执行 `tools/list` 生成；描述为注册原文，未改写。没有调用业务接口，也没有创建付费任务。客户端已建立的旧连接、线上部署可能仍是旧清单。",
+  "This catalog lists the tools returned by `tools/list` for each connection mode in the local source tree. Tool descriptions appear as registered. Discovery calls no business APIs and creates no paid tasks. Existing connections and deployed versions may expose a different catalog.",
   "",
-  "点击每个工具的「实现」链接可跳到注册函数，继续向下即为输入参数和执行回调。`model` 表示 Agent 可调用，`app` 表示卡片可调用；实际权限还受当前客户端及服务端认证限制。",
+  "Follow the implementation link to see the registration, inputs and handler. The visibility column shows whether the model, the app card or both can call the tool. Client permissions and server authorization still apply.",
   "",
-  "| 连接方式 | 已注册工具数 |",
+  "| Connection mode | Registered tools |",
   "| --- | ---: |",
   ...catalogs.map((c) => `| ${c.name} | ${c.tools.length} |`),
   "",
-  "HTTP 使用 OAuth 授权。只有本地 stdio 提供读取本机文件路径的上传工具。绑定工作区的连接需要重新授权才能切换工作区。",
+  "HTTP connections use OAuth. Only local stdio connections can upload files by local path. A workspace-bound connection requires reauthorization to switch workspaces.",
   "",
-  "卡片与 Agent 共用报价、生成和查询工具；图片上传 `upload_studio_material` 和原片分段上传 `upload_recast_video_part` 仅对卡片开放。绑定工作区 HTTP 暂不注册 Marketing 生成、素材库及商品／Avatar 管理工具，以下逐项注明。",
+  "Cards and agents share estimation, generation and status tools. Only cards can call `upload_studio_material`. Each tool lists the connection modes that expose it.",
 ];
 for (const category of [
-  "Marketing Studio 与 Hooks",
+  "Marketing Studio and Hooks",
   "Recast Studio",
   "Quick Generator",
-  "素材与人物",
-  "工作区与其他",
+  "Assets and avatars",
+  "Workspace and utilities",
 ]) {
   const tools = [...all.values()].filter((t) => group(t) === category);
   lines.push(
     "",
-    `## ${category}（${tools.length}）`,
+    `## ${category} (${tools.length})`,
     "",
-    "| Tool | 用途 | 调用范围 | 实现 |",
+    "| Tool | Purpose | Visibility | Implementation |",
     "| --- | --- | --- | --- |",
   );
   for (const tool of tools)
     lines.push(
-      `| \`${tool.name}\` | ${purposes[tool.name] ?? tool.title ?? "见下方描述"} | ${visibility(tool)} | ${link(tool.name)} |`,
+      `| \`${tool.name}\` | ${purposes[tool.name] ?? tool.title ?? "See description below"} | ${visibility(tool)} | ${link(tool.name)} |`,
     );
   for (const tool of tools) {
     const ui = record(tool._meta?.ui);
@@ -205,61 +223,58 @@ for (const category of [
       "",
       `### ${tool.name}`,
       "",
-      `**实现：** ${link(tool.name)}`,
+      `**Implementation** ${link(tool.name)}`,
       "",
-      `**注册范围：** ${catalogs
+      `**Connection modes** ${catalogs
         .filter((c) => c.tools.some((t) => t.name === tool.name))
         .map((c) => c.name)
-        .join("；")}`,
+        .join(", ")}`,
       "",
-      `**调用范围：** ${visibility(tool)}`,
+      `**Visibility** ${visibility(tool)}`,
       "",
-      "**Description 原文：**",
+      "**Registered description**",
       "",
-      tool.description ?? "（未注册描述）",
+      tool.description ?? "No description registered.",
       "",
-      `**输入：** ${parameters.length ? parameters.map((key) => `\`${key}\`${required.includes(key) ? "（必填）" : "（可选）"}`).join("、") : "无"}`,
+      `**Inputs** ${parameters.length ? parameters.map((key) => `\`${key}\`${required.includes(key) ? " (required)" : " (optional)"}`).join(", ") : "None"}`,
     );
-    if (resource) lines.push("", `**界面资源：** \`${resource}\``);
+    if (resource) lines.push("", `**UI resource** \`${resource}\``);
     if (tool.annotations)
-      lines.push(
-        "",
-        `**Annotations：** \`${JSON.stringify(tool.annotations)}\``,
-      );
+      lines.push("", `**Annotations** \`${JSON.stringify(tool.annotations)}\``);
   }
 }
 lines.push(
   "",
-  "## 本次移除与替代",
+  "## Retired tools and replacements",
   "",
-  "| 旧入口 | 当前入口／原因 |",
+  "| Retired tool | Replacement |",
   "| --- | --- |",
   "| `seedance_generate` | `quote_marketing_generation` → `generate_marketing_video` |",
-  "| `plan_video_ad` | 拆成实际需要的模板、Hook、素材查询；界面用 `show_marketing_presets` |",
-  "| `estimate_marketing_generation` | `quote_marketing_generation` 同时校验配置与报价 |",
-  "| `get_seedance_task`、`get_seedance_share_link` | `get_marketing_generation` 返回状态、结果和分享链接 |",
-  "| `submit_recast_generation` | 统一使用 `generate_recast_video`，传入用户批准的积分 |",
-  "| `preview_credit_confirmation` | 删除零积分演示，使用实际报价确认流程 |",
-  "| `list_video_ad_templates`、`list_video_ad_hooks`、`list_seedance_history` | 改名为 `list_marketing_templates`、`list_hook_presets`、`list_marketing_generations` |",
-  "| `import_recast_showcase` | 替换为接收真实视频链接的 `import_recast_video`；已发布样片直接使用其模板 ID |",
-  "| `image_list_models`、`video_list_models` | `list_quick_models`，传入 `media_type` |",
-  "| `image_get_task`、`video_get_task` | `get_quick_task`，传入 `media_type` |",
-  "| `image_list_tasks`、`video_list_tasks` | `list_quick_tasks`，传入 `media_type` |",
-  "| `image_retry_task`、`video_retry_task` | `retry_quick_task`，传入 `media_type` |",
-  "| `image_delete_task`、`video_delete_task` | `delete_quick_task`，传入 `media_type` |",
-  "| `image_get_lineage`、`video_get_lineage` | `get_quick_task_lineage`，传入 `media_type` |",
-  "| `avatar_select` | `avatar_search({avatar_id})` 精确读取；按条件搜索时结果也带素材引用 |",
+  "| `plan_video_ad` | Look up the required templates, Hooks and assets individually. Use `show_marketing_presets` for the picker. |",
+  "| `estimate_marketing_generation` | `quote_marketing_generation` validates the configuration and returns a credit estimate |",
+  "| `get_seedance_task`, `get_seedance_share_link` | `get_marketing_generation` returns the status, result and share link |",
+  "| `submit_recast_generation` | Pass the approved configuration to `generate_recast_video` |",
+  "| `preview_credit_confirmation` | Show the actual estimate and wait for approval |",
+  "| `list_video_ad_templates`, `list_video_ad_hooks`, `list_seedance_history` | Use `list_marketing_templates`, `list_hook_presets`, `list_marketing_generations` |",
+  "| `import_recast_showcase` | Use `import_recast_video` for a supplied original. For a published showcase, use its template ID directly. |",
+  "| `image_list_models`, `video_list_models` | `list_quick_models` with `media_type` |",
+  "| `image_get_task`, `video_get_task` | `get_quick_task` with `media_type` |",
+  "| `image_list_tasks`, `video_list_tasks` | `list_quick_tasks` with `media_type` |",
+  "| `image_retry_task`, `video_retry_task` | `retry_quick_task` with `media_type` |",
+  "| `image_delete_task`, `video_delete_task` | `delete_quick_task` with `media_type` |",
+  "| `image_get_lineage`, `video_get_lineage` | `get_quick_task_lineage` with `media_type` |",
+  "| `avatar_select` | `avatar_search({avatar_id})` looks up the exact Avatar. Search results also include material references. |",
   "",
-  "Quick 模型生成、历史／重试／删除／版本链，以及商品与 Avatar 管理是仍有独立用途的能力，保留。未保留旧名称别名；外部工作流需要按此表迁移并重新连接。",
+  "Quick generation, task history, retries, deletion, lineage and product and Avatar management remain available. Clients using a retired name must update to its replacement and reconnect.",
   "",
-  "## 刷新此清单",
+  "## Regenerate the catalog",
   "",
   "```sh",
   "cd services/mcp",
   "bun run scripts/tool-catalog.ts --absolute-links",
   "```",
   "",
-  "省略 `--absolute-links` 生成适合仓库浏览的相对源码链接；当前绝对路径用于在 Codex 内打开源码。",
+  "Omit `--absolute-links` to generate repository-relative links. Use absolute links to open source files locally in Codex.",
   "",
 );
 mkdirSync(dirname(output), { recursive: true });

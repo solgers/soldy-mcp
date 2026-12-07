@@ -70,6 +70,22 @@ function createRecastEditor(
   );
   const updateResolution = settings.bindSelect(form.elements.resolution);
 
+  const freeInput = byId("recast-free");
+  function showTrial(trial) {
+    byId("recast-free-option").hidden = !trial?.available && !freeInput.checked;
+    byId("recast-free-count").textContent = trial?.available
+      ? trial.remaining + " Left"
+      : "Unavailable";
+  }
+  function syncTrialResolution() {
+    const resolution = form.elements.resolution;
+    resolution.querySelector('option[value="1080p"]').disabled =
+      freeInput.checked;
+    if (freeInput.checked && resolution.value === "1080p")
+      resolution.value = "720p";
+    updateResolution();
+  }
+  freeInput.addEventListener("input", syncTrialResolution);
   let item,
     returnFocus,
     keepOriginalBgm,
@@ -85,6 +101,7 @@ function createRecastEditor(
   function readConfiguration() {
     return {
       template_id: item.template_id,
+      ...(freeInput.checked ? { use_free_trial: true } : {}),
       images: images.map(({ type, url, reference_key }) => ({
         type: type || "reference",
         url,
@@ -105,6 +122,11 @@ function createRecastEditor(
   }
   async function callRecastTool(name, args) {
     const value = await callTool(name, args);
+    if (
+      name === "quote_recast_generation" ||
+      value.status === "free_trial_unavailable"
+    )
+      showTrial(value.free_trial);
     if (
       name === "quote_recast_generation" &&
       value.settings &&
@@ -296,6 +318,10 @@ function createRecastEditor(
     );
     form.elements.ratio.value = values.ratio || "";
     form.elements.resolution.value = values.resolution || "";
+    freeInput.checked =
+      (previous.template_id ? previous : recipe).use_free_trial === true;
+    showTrial(getCapabilities().free_trial);
+    syncTrialResolution();
     model = values.model;
     keepOriginalBgm = values.keep_original_bgm;
     updateRatio();
@@ -311,6 +337,7 @@ function createRecastEditor(
       downloadHost,
       canGenerate: () => getCapabilities().can_generate,
       validate() {
+        if (item.restriction) return item.restriction;
         const keys = new Set(
           images
             .filter((image) => StudioUI.safe(image.url))
@@ -335,6 +362,7 @@ function createRecastEditor(
     controller.refresh();
     byId("draft-title").focus();
   }
+  open.refresh = () => controller?.refresh();
   open.dispose = () => {
     controller?.dispose();
     materials.close();

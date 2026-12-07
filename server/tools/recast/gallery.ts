@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SoldyAPIClient } from "../../api/client.js";
 import { createViewReader, mediaOrigins } from "../../ui/resources.js";
 import { listPublishedShowcases } from "./catalog.js";
+import { readRecastTrial } from "./free-trial.js";
 import { renderShowcaseGallery } from "./view.js";
 
 export const RECAST_GALLERY_URI = "ui://soldy/recast-showcases.html";
@@ -103,7 +104,10 @@ export function registerRecastGallery(
       },
     },
     async ({ page, catalog_type }) => {
-      const catalog = await listPublishedShowcases(apiUrl, page, catalog_type);
+      const [catalog, free_trial] = await Promise.all([
+        listPublishedShowcases(apiUrl, page, catalog_type),
+        readRecastTrial(client),
+      ]);
       return {
         content: [
           {
@@ -112,6 +116,11 @@ export function registerRecastGallery(
               catalog.showcases.length
                 ? `Recast Studio: ${catalog.page.total_count} published templates. Page ${catalog.page.page_index}.`
                 : "No published Recast showcases on this page.",
+              ...(free_trial?.available
+                ? [
+                    `Free Recast generations available: ${free_trial.remaining}.`,
+                  ]
+                : []),
               ...catalog.showcases.map((item) =>
                 [
                   item.name,
@@ -129,6 +138,7 @@ export function registerRecastGallery(
         ],
         structuredContent: {
           ...catalog,
+          free_trial,
           catalog_type,
           studioUrl,
           can_upload: client.acceptsMaterialUpload,

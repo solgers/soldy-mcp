@@ -16,7 +16,7 @@
     syncing = Promise.resolve();
   const editor = byId("prompt-editor");
   editor.dataset.placeholder = fields.ad_prompt.placeholder;
-  const renderPrompt = createMarketingPrompt(editor, fields.ad_prompt);
+  const promptEditor = createMarketingPrompt(editor, fields.ad_prompt);
   const calls = new Map();
   const displayedViews = new Set();
   // Only the local development card emits this trace. Never log form data or tool payloads.
@@ -301,7 +301,7 @@
     }
   };
   function drawMaterials() {
-    renderPrompt(state);
+    promptEditor.render(state);
     const groups = byId("groups");
     groups.replaceChildren();
     for (const [key, label, required] of [
@@ -331,6 +331,7 @@
             ...(key === "presenters" ? output.available_presenters || [] : []),
           ],
           onSelect(asset) {
+            promptEditor.updateSlot(label, asset);
             state[key] = [asset];
             drawMaterials();
             controller.refresh();
@@ -345,6 +346,7 @@
           label,
           () => choose(node.querySelector("button"), asset),
           () => {
+            promptEditor.updateSlot(label, null);
             state[key] = [];
             drawMaterials();
             controller.refresh();
@@ -596,6 +598,8 @@
           )
         )
           return true; // Normal empty slot: keep Generate disabled without an error.
+        if (fields.ad_prompt.value.length > fields.ad_prompt.maxLength)
+          return "Shorten the ad prompt.";
         return form.checkValidity() ? "" : "Check the generation settings";
       },
       tools: {

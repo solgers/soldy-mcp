@@ -395,7 +395,7 @@ export function registerGenerationTools(
 
   server.tool(
     "video_generate",
-    "Submit a unified Quick Generation video task via /public/project/video/generate. This is the modern provider-agnostic path for Seedance and Kling video. Call list_quick_models (media_type=video) first when you need valid model/mode/parameter combinations.",
+    "Submit a unified Quick Generation video task via /public/project/video/generate. A product ad made from a Quick output image belongs in Marketing Studio. A price inquiry never calls this submission tool. Call list_quick_models (media_type=video) first when you need valid model/mode/parameter combinations.",
     {
       model: z
         .string()

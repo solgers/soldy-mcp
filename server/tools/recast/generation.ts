@@ -6,9 +6,10 @@ import type { ApiResponse, SoldyAPIClient } from "../../api/client.js";
 import { insufficientCreditsResult } from "../../api/errors.js";
 import { appAndModel } from "../../ui/resources.js";
 import { generationResult, resultTemplate } from "../../ui/results.js";
-
+import { sourceRatio } from "./catalog.js";
+import { readRecastTrial, trialUnavailable } from "./free-trial.js";
+import { RECAST_GALLERY_URI } from "./gallery.js";
 import { fileInput, storeChatVideo, storeLocalVideo } from "./video-input.js";
-import { type RecastUpload, registerVideoPicker } from "./video-picker.js";
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const httpsUrl = z.url({ protocol: /^https$/ });
@@ -104,7 +105,6 @@ export function registerRecastGeneration(
   server: McpServer,
   client: SoldyAPIClient,
   webUrl: string,
-  uploads = new Map<string, RecastUpload>(),
 ) {
   const scope = client.authorizedWorkspaceId
     ? { workspace_id: client.authorizedWorkspaceId }
@@ -129,20 +129,12 @@ export function registerRecastGeneration(
     basename(name)
       .trim()
       .replace(/\.(mp4|mov|mkv)$/i, "");
-  registerVideoPicker(
-    server,
-    client,
-    webUrl,
-    (url, workspace, name) =>
-      importSource(url, workspace, videoCaption(name), true),
-    uploads,
-  );
   server.registerTool(
     "import_recast_video",
     {
       title: "Import Recast reference video",
       description:
-        "Import the original video already supplied for Recast. Pass exactly one source: the host-provided video in file, an accessible HTTPS video in source_url, or (local stdio only) the actual attachment path in local_path. Never invent a URL or ask for the video twice. If the attachment is inaccessible, use show_recast_video_upload. Returns reference_id; use get_recast_reference for template_id. Never starts generation.",
+        "Import the original video already supplied for Recast. Pass exactly one source: the host-provided video in file, an accessible HTTPS video in source_url, or (local stdio only) the actual attachment path in local_path. Never invent a URL or ask for the video twice. If the attachment is unreadable, explain why in chat. When ready, open_recast_studio with the returned template_id and the selected replacements. Never starts generation.",
       inputSchema: {
         file: fileInput.optional(),
         ...(client.supportsLocalFileUploads
@@ -161,7 +153,7 @@ export function registerRecastGeneration(
     async ({ source_url, local_path, file, caption }) => {
       if ([source_url, local_path, file].filter(Boolean).length !== 1)
         throw new Error(
-          "Pass one actual attachment or HTTPS video. If inaccessible, open show_recast_video_upload.",
+          "Pass one actual attachment or HTTPS video. If inaccessible, attach a readable video or provide an accessible HTTPS video link.",
         );
       const workspace = await client.getDefaultWorkspaceId();
       if (source_url) return importSource(source_url, workspace, caption);
@@ -180,7 +172,7 @@ export function registerRecastGeneration(
     "get_recast_reference",
     {
       description:
-        "Read the processing state of a reference imported by import_recast_video. Returns template_id when ready, or an import failure. Does not start video generation.",
+        "Read the processing state of a reference imported by import_recast_video. When ready, pass the returned template_id and current edits to open_recast_studio. On failure, explain the returned reason in chat. Does not start video generation.",
       inputSchema: { reference_id: id },
       annotations: {
         readOnlyHint: true,
@@ -195,13 +187,22 @@ export function registerRecastGeneration(
         client.authorizedWorkspaceId,
       ),
   );
-  async function prepare(template_id: string, changes: z.infer<typeof edit>) {
+  async function resolveDraft(
+    template_id: string,
+    changes: z.infer<typeof edit>,
+  ) {
     if (scope && !template_id.startsWith("rctpl_"))
       throw new Error("Select a published or imported Studio template.");
     const template = data(
       await client.get(`/public/recast/templates/${template_id}`),
       z.object({
         video_url: httpsUrl,
+        poster_url: z.string().nullish(),
+        name: z.string().optional(),
+        source: z.string().optional(),
+        width: z.number().nullish(),
+        height: z.number().nullish(),
+        ratio: z.string().nullish(),
         duration_ms: z.number().int().positive(),
         recreate_payload: z
           .object({
@@ -217,7 +218,11 @@ export function registerRecastGeneration(
     const settings = outputSettings.parse({
       model: changes.model ?? (recipe?.model || "doubao-seedance-2-5-260628"),
       resolution: changes.resolution ?? (recipe?.resolution || "720p"),
-      ratio: changes.ratio ?? (recipe?.ratio || "9:16"),
+      ratio:
+        changes.ratio ??
+        (template.source === "user"
+          ? sourceRatio(template)
+          : recipe?.ratio || "9:16"),
       keep_original_bgm:
         changes.keep_original_bgm ?? recipe?.keep_original_bgm ?? false,
     });
@@ -231,17 +236,19 @@ export function registerRecastGeneration(
       ? 30
       : 15;
     const tailMs = model === "kling-4-edit" ? 0 : 200;
-    if (model === "kling-4-edit" && settings.resolution === "480p")
-      throw new Error(
-        "Kling 4 Edit supports 720p or 1080p. Confirm a supported resolution before quoting again.",
-      );
+    let restriction: string | undefined;
     if (
+      template.source === "user" &&
+      template.width &&
+      template.height &&
+      template.width * template.height < 409600
+    )
+      restriction = `The original is ${template.width} × ${template.height}. Choose a video with at least 409,600 pixels.`;
+    else if (
       template.duration_ms < 4000 ||
       template.duration_ms > maxSeconds * 1000 + tailMs
     )
-      throw new Error(
-        `Reference is ${template.duration_ms / 1000}s. ${settings.model} accepts reference clips from 4s to ${(maxSeconds * 1000 + tailMs) / 1000}s. Keep the original and ask before trimming or switching models.`,
-      );
+      restriction = `Reference is ${template.duration_ms / 1000}s. ${settings.model} accepts reference clips from 4s to ${(maxSeconds * 1000 + tailMs) / 1000}s. Keep the original and ask before trimming or switching models.`;
     const duration = Math.min(
       maxSeconds,
       Math.ceil(template.duration_ms / 1000),
@@ -249,18 +256,84 @@ export function registerRecastGeneration(
     const configuration = prepareRecastInputs(changes);
     return {
       template,
+      restriction,
       settings,
       duration,
       configuration,
       data: { ...configuration.inputs, ...settings, duration },
     };
   }
+  async function prepare(template_id: string, changes: z.infer<typeof edit>) {
+    const draft = await resolveDraft(template_id, changes);
+    if (
+      draft.settings.model.toLowerCase() === "kling-4-edit" &&
+      draft.settings.resolution === "480p"
+    )
+      throw new Error(
+        "Kling 4 Edit supports 720p or 1080p. Confirm a supported resolution before quoting again.",
+      );
+    if (draft.restriction) throw new Error(draft.restriction);
+    return draft;
+  }
+  server.registerTool(
+    "open_recast_studio",
+    {
+      title: "Recast Studio",
+      description:
+        "Open the editable Recast draft for the confirmed original video. Use its ready template_id and carry forward the replacement images, instructions and settings. This does not submit a render.",
+      inputSchema: {
+        template_id: id,
+        ...edit.shape,
+        use_free_trial: z.boolean().optional(),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+      _meta: {
+        ui: { resourceUri: RECAST_GALLERY_URI },
+        "openai/outputTemplate": RECAST_GALLERY_URI,
+      },
+    },
+    async ({ template_id, use_free_trial, ...changes }) => {
+      const { template, settings, configuration, restriction } =
+        await resolveDraft(template_id, changes);
+      return result({
+        mode: "draft",
+        free_trial: await readRecastTrial(client),
+        original: {
+          template_id,
+          name: template.name || "Original video",
+          reference: template.video_url,
+          ...(template.poster_url
+            ? { referencePoster: template.poster_url }
+            : {}),
+          durationMs: template.duration_ms,
+          ...(restriction ? { restriction } : {}),
+          recipe: {
+            ...(use_free_trial ? { use_free_trial: true } : {}),
+            ...settings,
+            images: configuration.inputs.images,
+            prompt: configuration.inputs.user_input,
+          },
+        },
+        can_upload: client.acceptsMaterialUpload,
+        can_browse_materials: true,
+        can_generate: true,
+      });
+    },
+  );
   server.registerTool(
     "quote_recast_generation",
     {
       description:
-        "Quote one real Studio render. Use the selected original Studio template ID, approved assets and instructions. For a price check, only template_id is required. A prompt or selected image is needed to generate. Fresh images are numbered in selection order. Preserve existing reference_key values. If a referenced image is missing, return the estimate. Supply the missing input and quote again before generation. Published recipe images may be reused when requested. Omit settings the user left open to use template and Studio defaults. Validate explicit settings through Studio pricing. Check available credits before approval. Insufficient funds return the estimate and balance; do not submit. Show the workspace, inputs and estimated credits. Soldy calculates the actual cost when it accepts the task.",
-      inputSchema: { template_id: id, ...edit.shape },
+        "Quote one real Studio render. Use the selected original Studio template ID, approved assets and instructions. For a price check, only template_id is required. A prompt or selected image is needed to generate. Fresh images are numbered in selection order. Preserve existing reference_key values. If a referenced image is missing, return the estimate. Supply the missing input and quote again before generation. Published recipe images may be reused when requested. Omit settings the user left open to use template and Studio defaults. Validate explicit settings through Studio pricing. Check available credits before approval. Insufficient funds return the estimate and balance; do not submit. Show the workspace, inputs and estimated credits. When free_trial.available is true, tell the user how many free generations remain and offer the free option. Set use_free_trial only for their selected billing method. Soldy calculates the actual cost when it accepts the task.",
+      inputSchema: {
+        template_id: id,
+        ...edit.shape,
+        use_free_trial: z.boolean().optional(),
+      },
       annotations: {
         readOnlyHint: true,
         openWorldHint: false,
@@ -271,7 +344,7 @@ export function registerRecastGeneration(
         "openai/widgetAccessible": true,
       },
     },
-    async ({ template_id, ...changes }) => {
+    async ({ template_id, use_free_trial, ...changes }) => {
       const {
         template,
         settings,
@@ -279,6 +352,22 @@ export function registerRecastGeneration(
         configuration,
         data: taskData,
       } = await prepare(template_id, changes);
+      const free_trial = await readRecastTrial(client);
+      if (use_free_trial) {
+        if (!free_trial?.available)
+          return result({
+            status: "free_trial_unavailable",
+            submitted: false,
+            free_trial,
+            message: free_trial
+              ? trialUnavailable
+              : "Could not verify free generations. No generation was submitted. Retry the estimate.",
+          });
+        if (settings.resolution === "1080p")
+          throw new Error(
+            "Free generation supports up to 720p. Confirm the resolution before continuing.",
+          );
+      }
       const estimate = await client.post("/public/credits/video-estimate", {
         type: "recast",
         duration,
@@ -299,17 +388,49 @@ export function registerRecastGeneration(
           credits: z.number().int().nonnegative(),
         }),
       );
+      if (use_free_trial) {
+        return result({
+          credits: 0,
+          use_free_trial: true,
+          free_trial,
+          template_id,
+          ...(configuration.missing
+            ? {
+                status: "estimate_only",
+                submitted: false,
+                missing_input: configuration.missing,
+              }
+            : {
+                workspace_id: await client.getDefaultWorkspaceId(),
+                reference: template.video_url,
+                settings: taskData,
+              }),
+        });
+      }
       const available = await client.availableCredits();
-      if (credits > 0 && available < credits)
-        return insufficientCreditsResult(
+      if (credits > 0 && available < credits) {
+        const insufficient = insufficientCreditsResult(
           client.authorizedWorkspaceId ? undefined : webUrl,
           {
             credits,
             available_credits: available,
           },
         );
+        if (free_trial)
+          insufficient.structuredContent = {
+            ...insufficient.structuredContent,
+            free_trial,
+          };
+        if (free_trial?.available)
+          insufficient.content.push({
+            type: "text",
+            text: `Free Recast generations available: ${free_trial.remaining}. Offer this option before continuing.`,
+          });
+        return insufficient;
+      }
       if (configuration.missing) {
         return result({
+          free_trial,
           status: "estimate_only",
           submitted: false,
           credits,
@@ -320,6 +441,7 @@ export function registerRecastGeneration(
       }
       return result({
         credits,
+        free_trial,
         available_credits: available,
         workspace_id: await client.getDefaultWorkspaceId(),
         template_id,
@@ -337,6 +459,7 @@ export function registerRecastGeneration(
       inputSchema: {
         template_id: id,
         ...edit.shape,
+        use_free_trial: z.boolean().optional(),
         request_id: z.uuid().optional(),
       },
       annotations: {
@@ -346,16 +469,19 @@ export function registerRecastGeneration(
       },
       _meta: appAndModel,
     },
-    async ({ template_id, request_id, ...changes }) => {
+    async ({ template_id, request_id, use_free_trial, ...changes }) => {
       const draft = await prepare(template_id, changes);
       if (draft.configuration.missing)
         throw new Error(draft.configuration.missing);
+      if (use_free_trial && draft.settings.resolution === "1080p")
+        throw new Error("Free generation supports up to 720p.");
       const response = await client.post(
         "/public/recast/tasks",
         {
           workspace_id: await client.getDefaultWorkspaceId(),
           template_id,
           data: draft.data,
+          ...(use_free_trial ? { use_free_trial: true } : {}),
         },
         request_id
           ? {
@@ -365,6 +491,15 @@ export function registerRecastGeneration(
             }
           : undefined,
       );
+      if (
+        response.code !== 0 &&
+        response.msg_code === "RECAST_FREE_TRIAL_UNAVAILABLE"
+      )
+        return result({
+          status: "free_trial_unavailable",
+          submitted: false,
+          message: trialUnavailable,
+        });
       if (response.code !== 0 && response.msg_code === "INSUFFICIENT_CREDITS")
         return insufficientCreditsResult(
           client.authorizedWorkspaceId ? undefined : webUrl,

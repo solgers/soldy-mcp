@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { soldyOAuth } from "./auth/soldy.js";
 import { createMcpLogger } from "./logging.js";
+import { captureMixpanelUsage } from "./mixpanel.js";
 import { createHttpMCPServer } from "./transport/http.js";
 
 const httpUrl = z.url().refine((value) => {
@@ -21,6 +22,7 @@ const env = z
     SOLDY_MCP_URL: httpUrl,
     SOLDY_API_URL: httpUrl,
     SOLDY_WEB_URL: httpUrl,
+    ANALYTICS_MIXPANEL_TOKEN: z.string().min(1).optional(),
     PORT: z.coerce.number().int().min(1).max(65535),
     HOST: z.string().default("127.0.0.1"),
     SOLDY_MCP_API_SECRET: z.string().min(32),
@@ -31,6 +33,11 @@ const env = z
 
 const log = createMcpLogger(env.SOLDY_MCP_LOG_FILE);
 const base = {
+  captureUsage: env.ANALYTICS_MIXPANEL_TOKEN
+    ? captureMixpanelUsage(env.ANALYTICS_MIXPANEL_TOKEN, () =>
+        log("WARN", "MCP usage delivery failed"),
+      )
+    : undefined,
   resource: env.SOLDY_MCP_URL,
   apiUrl: env.SOLDY_API_URL.replace(/\/$/, ""),
   webUrl: env.SOLDY_WEB_URL.replace(/\/$/, ""),

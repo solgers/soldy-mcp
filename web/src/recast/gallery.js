@@ -120,6 +120,16 @@
     },
   });
   function renderShowcases(result) {
+    if (result?.mode === "draft" && result.original?.template_id) {
+      studioCapabilities = result;
+      received = true;
+      const key = JSON.stringify(result.original);
+      if (entryKey === key) return;
+      entryKey = key;
+      openDraft(result.original);
+      document.getElementById("back").hidden = true;
+      return;
+    }
     // Only the opening tool owns the view. Scroll responses are consumed by fetchPage.
     if (!result?.studioUrl || !Array.isArray(result.showcases)) return;
     studioCapabilities = result;
@@ -130,6 +140,7 @@
     ]);
     if (entryKey === key) return;
     entryKey = key;
+    document.getElementById("picker").hidden = false;
     browser.start(result.catalog_type || "explore", {
       items: result.showcases,
       page: result.page.page_index,
@@ -137,7 +148,8 @@
     });
   }
   function showGalleryMessage(message) {
-    galleryStatus.textContent = message;
+    if (document.getElementById("picker").hidden) status.textContent = message;
+    else galleryStatus.textContent = message;
   }
   more.addEventListener("click", async (event) => {
     if (!hostOpensLinks && typeof window.openai?.openExternal !== "function")
@@ -218,6 +230,7 @@
       canMessage = Boolean(result?.hostCapabilities?.message?.text);
       hostCallsTools = Boolean(result?.hostCapabilities?.serverTools);
       browser.fillViewport();
+      if (studioCapabilities.mode === "draft") openDraft.refresh();
       hostOpensLinks = Boolean(result?.hostCapabilities?.openLinks);
       if (result?.hostContext?.theme)
         document.documentElement.style.colorScheme = result.hostContext.theme;

@@ -24,9 +24,10 @@
       </div>
       <div class="settings-bar" id="recast-settings" role="group" aria-label="Recast settings">
         <div><select name="ratio" aria-label="Aspect ratio"><option value="">Default aspect ratio</option><option>9:16</option><option>16:9</option><option>1:1</option><option>4:3</option><option>3:4</option><option>21:9</option></select></div>
-        <div><select name="resolution" aria-label="Resolution"><option value="">Default resolution</option><option>480p</option><option>720p</option><option>1080p</option></select></div>
+        <div><select name="resolution" aria-label="Resolution"><option value="">Default resolution</option><option>480p</option><option>720p</option><option value="1080p">1080p</option></select></div>
       </div>
       <p class="credit-note" id="source-details"></p>
+      <label id="recast-free-option" class="credit-note" hidden><input type="checkbox" role="switch" id="recast-free"> Use free generations <span id="recast-free-count"></span></label>
       <div class="studio-actions">{{generateButton}}</div>
       <p class="credit-note" id="credit-note" role="status"></p>
     </form>

@@ -15,17 +15,18 @@ function createMarketingPrompt(editor, field) {
   }
   editor.addEventListener("input", () => {
     field.value = serialize(editor);
-    field.setCustomValidity(
-      field.value.length > field.maxLength ? "Shorten the ad prompt." : "",
-    );
   });
   editor.addEventListener("paste", (event) => {
     event.preventDefault();
-    document.execCommand(
-      "insertText",
-      false,
-      event.clipboardData?.getData("text/plain") || "",
-    );
+    const text = event.clipboardData?.getData("text/plain") || "";
+    if (!text.includes("@material:[")) {
+      document.execCommand("insertText", false, text);
+      return;
+    }
+    const fragment = document.createElement("div");
+    fragment.append(...promptNodes(text));
+    // Only insert markup built from text nodes and our own non-editable chips.
+    document.execCommand("insertHTML", false, fragment.innerHTML);
   });
   function basename(url) {
     try {
@@ -48,6 +49,25 @@ function createMarketingPrompt(editor, field) {
     return chip;
   }
   let choices = [];
+  const keys = new Map();
+  function lookup(raw) {
+    const key = raw.trim();
+    return keys.get(key) || keys.get(basename(key));
+  }
+  const materialToken = /@material:\[([^\]\n]+)\]/g;
+  function promptNodes(text) {
+    const nodes = [];
+    let from = 0;
+    for (const match of text.matchAll(materialToken)) {
+      const asset = lookup(match[1]);
+      const chip = makeChip(asset || { label: "Image" }, match[0]);
+      if (!asset) chip.title = "Referenced image is not in the selected media";
+      nodes.push(text.slice(from, match.index), chip);
+      from = match.index + match[0].length;
+    }
+    nodes.push(text.slice(from));
+    return nodes.filter(Boolean);
+  }
   const picker = createMaterialMentionPicker(
     editor,
     document.getElementById("marketing-mentions"),
@@ -70,7 +90,7 @@ function createMarketingPrompt(editor, field) {
         query: match[1],
         options: choices,
         insert(asset) {
-          const token = "@material:[" + asset.key + "]";
+          const token = `@material:[${asset.label}:${asset.key}]`;
           if (
             field.value.length - match[0].length + token.length + 1 >
             field.maxLength
@@ -93,10 +113,10 @@ function createMarketingPrompt(editor, field) {
     },
     "Add a product or avatar to mention it.",
   );
-  return function render(state) {
+  function render(state) {
     picker.close();
     choices = [];
-    const keys = new Map();
+    keys.clear();
     for (const [label, assets] of [
       ["Product", state.products],
       ["Avatar", state.presenters],
@@ -116,26 +136,32 @@ function createMarketingPrompt(editor, field) {
               thumbnail_url: image,
               key,
             });
-          for (const key of [
-            basename(url),
+          for (const alias of [
+            `${label}:${key}`,
+            `${label}:${url}`,
+            key,
             ...(url === asset.url ? [asset.id, label, asset.name] : []),
           ]) {
-            if (key && !keys.has(key)) keys.set(key, { label, image });
+            if (alias && !keys.has(alias))
+              keys.set(alias, { label, image, url });
           }
         }
       }
     }
-    const nodes = [];
-    let from = 0;
-    for (const match of field.value.matchAll(/@material:\[([^\]\n]+)\]/g)) {
-      const asset = keys.get(match[1]) || keys.get(basename(match[1]));
-      if (!asset) continue;
-      nodes.push(field.value.slice(from, match.index));
-      const chip = makeChip(asset, match[0]);
-      nodes.push(chip);
-      from = match.index + match[0].length;
-    }
-    nodes.push(field.value.slice(from));
-    editor.replaceChildren(...nodes.filter(Boolean));
-  };
+    editor.replaceChildren(...promptNodes(field.value));
+  }
+  function updateSlot(label, next) {
+    const previous = choices.filter((item) => item.label === label);
+    const urls = next ? [next.url, ...(next.additional_urls || [])] : [];
+    field.value = field.value.replace(materialToken, (token, key) => {
+      const ref = lookup(key);
+      if (ref?.label !== label) return token;
+      if (!urls.length) return "";
+      const index = previous.findIndex((item) => item.url === ref.url);
+      const url = urls[Math.min(index, urls.length - 1)];
+      if (url === ref.url) return token;
+      return "@material:[" + label + ":" + (basename(url) || next.id) + "]";
+    });
+  }
+  return { render, updateSlot };
 }

@@ -455,9 +455,12 @@ const StudioUI = (() => {
       balanceBlocked = false,
       openedBilling = false,
       submittedConfig = initialTask ? JSON.stringify(read()) : undefined;
-    function setAction(credits, state = "idle") {
-      const amount =
-        Number.isFinite(credits) && credits > 0 ? String(credits) : "";
+    function setAction(credits, state = "idle", free = false) {
+      const amount = free
+        ? "Free"
+        : Number.isFinite(credits) && credits > 0
+          ? String(credits)
+          : "";
       action.querySelector(".generate-cost").textContent = amount;
       action.dataset.state = state;
       action.setAttribute(
@@ -465,7 +468,9 @@ const StudioUI = (() => {
         state === "retry"
           ? "Retry estimate"
           : amount
-            ? `${amount} credits, Generate`
+            ? free
+              ? "Free, Generate"
+              : `${amount} credits, Generate`
             : "Generate",
       );
       action.setAttribute("aria-busy", String(state === "busy"));
@@ -588,6 +593,16 @@ const StudioUI = (() => {
       try {
         const value = await callTool(tools.quote, tools.quoteArgs(read()));
         if (current !== revision || disposed) return;
+        if (
+          value.status === "free_trial_unavailable" &&
+          value.submitted === false
+        ) {
+          setAction(null, "retry");
+          action.disabled = false;
+          note.textContent = value.message;
+          await context({ estimate: value });
+          return;
+        }
         if (value.task_id) {
           submitted(value, false);
           return;
@@ -607,7 +622,7 @@ const StudioUI = (() => {
           Number.isFinite(value.credits)
         ) {
           quote = null;
-          setAction(value.credits);
+          setAction(value.credits, "idle", value.use_free_trial === true);
           action.disabled = true;
           note.textContent = value.missing_input;
           await context({ estimate: value });
@@ -615,7 +630,10 @@ const StudioUI = (() => {
         }
         if (!Number.isFinite(value.credits) || value.credits < 0)
           throw Error("No valid estimate was returned");
-        if (!Number.isFinite(value.available_credits))
+        if (
+          !(value.use_free_trial === true && value.credits === 0) &&
+          !Number.isFinite(value.available_credits)
+        )
           throw Error(
             "Could not verify the available credits. Retry the estimate.",
           );
@@ -624,7 +642,7 @@ const StudioUI = (() => {
           return;
         }
         quote = value;
-        setAction(value.credits);
+        setAction(value.credits, "idle", value.use_free_trial === true);
         action.disabled = false;
         note.textContent = "";
         await context({ quote: value });
@@ -706,7 +724,11 @@ const StudioUI = (() => {
           });
           return;
         }
-        if (task.status === "permission_denied" && task.submitted === false) {
+        if (
+          (task.status === "permission_denied" ||
+            task.status === "free_trial_unavailable") &&
+          task.submitted === false
+        ) {
           setLocked(false);
           quote = null;
           setAction();
@@ -914,12 +936,14 @@ const StudioUI = (() => {
           ...Array.from(select.options, (entry) => {
             const text = el("span", "setting-value", entry.label);
             if (getIcon) text.prepend(getIcon(entry.value));
-            return option(text, entry.selected, () => {
+            const choice = option(text, entry.selected, () => {
               if (select.value === entry.value) return;
               select.value = entry.value;
               select.dispatchEvent(new Event("input", { bubbles: true }));
               select.dispatchEvent(new Event("change", { bubbles: true }));
             });
+            choice.disabled = entry.disabled;
+            return choice;
           }),
         );
       });

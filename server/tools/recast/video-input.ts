@@ -51,7 +51,7 @@ export async function storeVideo(
 export async function storeLocalVideo(client: SoldyAPIClient, path: string) {
   if (!client.supportsLocalFileUploads)
     throw new Error(
-      "This connection cannot read local files. Open show_recast_video_upload.",
+      "This connection cannot read local files. Attach the video in chat or provide an accessible HTTPS video link.",
     );
   const file = resolveLocalFilePath(path);
   if (!(await stat(file)).isFile()) throw new Error("Choose a video file.");
@@ -80,7 +80,7 @@ export async function storeChatVideo(
   } catch (error) {
     if (downloaded) throw error;
     throw new Error(
-      "The attached video could not be downloaded. Open show_recast_video_upload once so the user can select the original.",
+      "The attached video could not be downloaded. Attach the video again or provide an accessible HTTPS video link.",
     );
   }
 }

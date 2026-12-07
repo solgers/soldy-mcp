@@ -48,7 +48,9 @@ const sourceRatios = new Map([
   ["9:16", 9 / 16],
 ]);
 
-function sourceRatio(row: z.infer<typeof rowSchema>): string {
+export function sourceRatio(
+  row: Pick<z.infer<typeof rowSchema>, "ratio" | "width" | "height">,
+): string {
   const label = row.ratio?.trim() ?? "";
   let closest = sourceRatios.has(label) ? label : "9:16";
   if (row.width && row.width > 0 && row.height && row.height > 0) {

@@ -5,12 +5,12 @@ Use a reference clip to guide a remake. Identify which shots, actions, pacing or
 ## Choose the original
 
 1. Reuse the selected reference or the clip the user provided. If there are several, use the specified version, order or current selection. Clarify only if the choice is still ambiguous.
-2. For an original, pass one input to `import_recast_video`: a host attachment in `file`, a path readable by the local connection in `local_path`, or an HTTPS video in `source_url`. Use `get_recast_reference` to obtain its `template_id`. Reuse a known template ID directly. If the attachment cannot be read or the user wants to choose a file, call `show_recast_video_upload` once. Keep its returned `reference_id` and the replacement assets. Do not reimport the file or ask for a public URL.
+2. Confirm the original from the user's request and attachments. When the intended video is clear, use it directly. Pass the host attachment in `file`, a readable local path in `local_path` (stdio only), or an accessible HTTPS video in `source_url` to `import_recast_video`. Reuse an existing import. If processing, check `get_recast_reference` for its ready `template_id`. If the file is unreadable or import fails, explain the actual problem in chat and ask only for the missing or corrected input.
 3. If the user asks to browse, or wants to start without supplying or selecting an original, call `show_recast_showcases` once. Show the first three Explore examples, or Trending if requested. View more opens the full Recast catalog in the same environment. For text-only clients, provide actual previews and the Studio link. Selecting a showcase opens its creation settings on the same card with the returned `template_id`, original and example assets. In chat, keep the same selection.
 
-## Continue after an original upload
+## Open or edit the creation panel
 
-When the upload card reports a ready original and asks to continue, stay in chat. Reuse its template ID, the earlier edit request and the assets already supplied. If no edit was specified, ask one short question about what to change. If the target is clear but a required replacement is missing, ask only for that asset. A text-only edit needs no image. When all inputs are ready, call `quote_recast_generation` and wait for explicit approval of that quote. Uploading, reaching ready and resuming chat do not authorize generation. Do not reopen the upload, showcase or creation card for this handoff.
+Once the original is ready, call `open_recast_studio` with its `template_id`, current replacement images, instructions and explicit settings. Open the panel even when replacements are still empty. When reopening, carry forward the latest full configuration. If cards are unavailable, show the same draft in chat. Explain any source restriction and let the user choose a suitable clip or change the settings. Do not trim or switch models without permission. Opening the panel does not authorize generation.
 
 ## Map replacements
 
@@ -21,6 +21,8 @@ Honor image order, asset roles and requests to keep example assets. “Keep the 
 For chat edits, use a supported creation-panel tool that accepts the full updated configuration. If the connection only provides the showcase picker, keep the updated configuration in text or direct the user to the existing card. Do not reopen the catalog as a substitute or require another original selection. Changes to an already submitted task require a new quote and approval.
 
 ## Submit and view results
+
+When `free_trial.available` is true, tell the user how many free Recast generations remain, in both card-assisted and text flows. The card offers **Use free generations**. In chat, offer it alongside the credit estimate. If selected, quote with `use_free_trial: true` and show the zero-credit estimate before submission. Free output supports up to 720p. Confirm a change if the user requested 1080p. Preserve the approved billing choice on submit. If it expires or is rejected, stop and ask before switching to credits. Never promise a free generation when eligibility is unknown.
 
 The creation card updates the estimated credits as the configuration changes. Clicking the priced Generate button submits `generate_recast_video` with the current configuration. Soldy determines the actual charge at acceptance. Changes to the configuration, workspace or displayed estimate before submission require a fresh quote and click.
 
