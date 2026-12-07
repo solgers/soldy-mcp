@@ -31,38 +31,30 @@ function createHookPresets({ navigate, canCall, status, openLink }) {
     grid.replaceChildren();
     renderHookIntro(byId("hook-presets-intro"), next.hooks);
     for (const [index, item] of next.hooks.entries()) {
-      const target = item.marketing_template;
       grid.append(
         marketingHookCard({
           item,
           pause,
           message: status,
-          disabled: !target,
           index,
           selected: next.configuration?.hook?.id === item.hook_id,
-          targetLabel:
-            target && target.id !== next.selected_template_id
-              ? target.name
-              : "",
           select: () =>
             perform(async () => {
-              if (!target) return;
-              const configuration = structuredClone(current.configuration);
-              const duration = configuration.settings?.duration;
-              if (duration !== undefined)
-                configuration.settings.duration = Math.min(
-                  target.duration_range.maxSeconds,
-                  Math.max(target.duration_range.minSeconds, duration),
-                );
-              await navigate("open_marketing_studio", {
-                ...configuration,
-                marketing_template_id: target.id,
+              const configuration = {
+                ...current.configuration,
+                duration_policy: "adjust",
                 hook: {
                   id: item.hook_id,
                   name: item.name,
                   display_prompt: item.display_prompt,
                 },
-              });
+              };
+              if (current.selected_template_id)
+                await navigate("open_marketing_studio", {
+                  ...configuration,
+                  marketing_template_id: current.selected_template_id,
+                });
+              else await navigate("show_marketing_presets", configuration);
             }),
         }),
       );

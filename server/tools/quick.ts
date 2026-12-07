@@ -282,9 +282,10 @@ function buildImageGenerateBody(args: {
 export function registerGenerationTools(
   server: McpServer,
   client: SoldyAPIClient,
-  workspaceBound = false,
+  workspaceBound: boolean,
+  webUrl: string,
 ) {
-  registerGenerationResult(server);
+  registerGenerationResult(server, webUrl);
   const referenceHelp = workspaceBound
     ? " Hosted references are saved to the authorized workspace before generation. To reuse a saved upload, supply {url, material_id}. An optional reference_key identifies a prompt mention."
     : "";
@@ -376,7 +377,11 @@ export function registerGenerationTools(
       description:
         "List the enabled Quick Generator models, modes and parameters for the requested media type. Use the returned IDs when configuring image_generate or video_generate.",
       inputSchema: { media_type: mediaType },
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
     },
     async ({ media_type }) => {
       const resp = await client.get<GenerationModelEntry[]>(
@@ -419,6 +424,7 @@ export function registerGenerationTools(
         `Registry-specific media slots such as image_url, video_url, audio_url, first_image_url and last_image_url.${referenceHelp}`,
       ),
     },
+    { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     async (args) => {
       let inputAssets: Record<string, unknown> | undefined;
       try {
@@ -477,6 +483,7 @@ export function registerGenerationTools(
         `Registry-specific media slots such as image_urls.${referenceHelp}`,
       ),
     },
+    { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     async (args) => {
       let inputAssets: Record<string, unknown> | undefined;
       try {
@@ -510,7 +517,11 @@ export function registerGenerationTools(
       description:
         "Read a Quick Generator task and display its completed media. Use the task ID and media type from the original generation.",
       inputSchema: taskInput,
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: {
         ...appAndModel,
         ...resultTemplate,
@@ -567,7 +578,11 @@ export function registerGenerationTools(
         page_size: z.number().int().optional(),
         project_id: z.string().optional(),
       },
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
     },
     async ({ media_type, page = 1, page_size = 20, project_id }) => {
       const params: Record<string, string> = {
@@ -599,7 +614,8 @@ export function registerGenerationTools(
       inputSchema: taskInput,
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        openWorldHint: false,
+        destructiveHint: true,
         idempotentHint: false,
       },
     },
@@ -619,7 +635,11 @@ export function registerGenerationTools(
       description:
         "Soft-delete one terminal Quick Generator task. The API rejects deletion of running tasks.",
       inputSchema: taskInput,
-      annotations: { readOnlyHint: false, destructiveHint: true },
+      annotations: {
+        readOnlyHint: false,
+        openWorldHint: false,
+        destructiveHint: true,
+      },
     },
     async ({ media_type, task_id }) => {
       const resp = await client.delete(
@@ -635,7 +655,11 @@ export function registerGenerationTools(
       description:
         "Read all attempts in the retry history of a Quick Generator task.",
       inputSchema: taskInput,
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
     },
     async ({ media_type, task_id }) => {
       const resp = await client.get<GenerationTask[]>(

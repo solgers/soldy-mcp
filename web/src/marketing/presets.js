@@ -46,7 +46,6 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
         ...current.configuration,
         marketing_template_id: preset.marketing_template_id,
         duration_policy: durationPolicy,
-        inherit_hook: true,
       });
     });
   }

@@ -34,7 +34,7 @@ Hooks currently belongs to the Marketing workflow; it does not need a duplicate
 Studio implementation. A small capability stays
 a file until there are multiple cohesive parts to group.
 
-Edit the Studio workflow sources in `services/mcp/skills/soldy/`.
+Edit the Studio workflow sources in `services/mcp/skills/soldy/`. Both HTTP and stdio clients can read these same files through the read-only `load_skill` tool. Call it without arguments for the entry guide, or pass a skill-relative file such as `references/recast.md`. A separate plugin installation is optional for this workflow.
 
 Cards and Agent workflows share Marketing/Recast quote, generate and result tools.
 The only app-only action is `upload_studio_material`, which transports image bytes.

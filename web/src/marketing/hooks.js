@@ -33,8 +33,7 @@ function marketingHookCard({
   pause,
   message,
   select,
-  targetLabel,
-  disabledLabel = "No compatible ad template",
+  disabledLabel = "Unavailable for this template",
   disabled = false,
   selected = false,
 }) {
@@ -54,15 +53,8 @@ function marketingHookCard({
     caption.title = description;
     copy.append(caption);
   }
-  if (targetLabel || disabled) {
-    copy.append(
-      StudioUI.el(
-        "p",
-        "hook-tile-target",
-        disabled ? disabledLabel : targetLabel,
-      ),
-    );
-  }
+  if (disabled)
+    copy.append(StudioUI.el("p", "hook-tile-target", disabledLabel));
   addHookPoster(media, item.poster_url, index < 5);
   if (!StudioUI.safe(item.video_url)) return card;
 
@@ -187,7 +179,6 @@ function createMarketingHooks({ tool, getState, select }) {
             message,
             index,
             disabled: item.compatible === false,
-            disabledLabel: "Unavailable for this template",
             selected: getState().hook?.id === item.hook_id,
             select() {
               select(

@@ -1,7 +1,10 @@
+import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SoldyAPIClient } from "../../api/client.js";
 import { appAndModel } from "../../ui/resources.js";
+
+import { saveUploadedReference } from "../quick-materials.js";
 
 export const media = z.url({ protocol: /^https$/ });
 export const asset = z.object({
@@ -36,7 +39,11 @@ export function registerStudioMaterials(
             .max(4 * Math.ceil(attachmentLimit / 3))
             .base64(),
         },
-        annotations: { readOnlyHint: false, destructiveHint: false },
+        annotations: {
+          readOnlyHint: false,
+          openWorldHint: false,
+          destructiveHint: false,
+        },
         _meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
       },
       async ({ name, mime, base64 }) => {
@@ -50,14 +57,15 @@ export function registerStudioMaterials(
         );
         if (response.code !== 0)
           throw new Error(response.msg || "Upload failed");
-        const stored = asset
-          .omit({ name: true })
-          .extend({ url: media })
-          .parse(response.data);
-        const value = {
-          ...stored,
+        const stored = await saveUploadedReference(
+          client,
+          response.data,
+          "image",
+          bytes.length,
           name,
-        };
+          randomUUID(),
+        );
+        const value = { ...stored, name };
         return {
           structuredContent: { material: value },
           content: [{ type: "text", text: JSON.stringify(value) }],
@@ -66,7 +74,6 @@ export function registerStudioMaterials(
     );
   }
 
-  if (!client.acceptsMaterialLibrary) return;
   server.registerTool(
     "list_studio_materials",
     {
@@ -78,11 +85,16 @@ export function registerStudioMaterials(
         search: z.string().trim().max(200).default(""),
         category: z.enum(["product", "avatar", "all"]).default("all"),
         page: z.number().int().positive().default(1),
+        cursor: z.string().max(2048).optional(),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: appAndModel,
     },
-    async ({ source, search, category, page }) => {
+    async ({ source, search, category, page, cursor }) => {
       const workspace = await client.getDefaultWorkspaceId();
       if (source === "generations") {
         const response = await client.get("/public/project/image/tasks", {
@@ -170,7 +182,7 @@ export function registerStudioMaterials(
         workspace_id: workspace,
         material_type: "image",
         material_role: "user",
-        ...(search ? { search } : {}),
+        ...(search ? { search, ...(cursor ? { cursor } : {}) } : {}),
         ...(category !== "all" ? { material_category: category } : {}),
         page: String(page),
         page_size: "24",
@@ -231,9 +243,10 @@ export function registerStudioMaterials(
         items,
         page,
         workspace_id: workspace,
-        has_more:
-          response.page?.has_more ??
-          page * 24 < (response.page?.total_count ?? 0),
+        next_cursor: response.page?.next_cursor || undefined,
+        has_more: search
+          ? Boolean(response.page?.has_more && response.page?.next_cursor)
+          : page * 24 < (response.page?.total_count ?? 0),
       };
       return {
         structuredContent: value,

@@ -1,6 +1,6 @@
 <section id="editor" hidden aria-labelledby="draft-title">
   <header class="studio-heading">
-    <h1 id="draft-title" tabindex="-1"><span class="studio-label">Recast / </span><span id="source-name"></span></h1>
+    <h1 id="draft-title" tabindex="-1">Recast Studio</h1>
     <button type="button" class="change-preset" id="back">Change template</button>
     <span class="brand">Soldy</span>
   </header>
@@ -19,7 +19,7 @@
             <div id="recast-prompt-preview" aria-hidden="true"></div>
             <textarea id="user-input" name="user_input" maxlength="4000" rows="3" placeholder="Type @ to reference an image, for example: replace the person on the left with @Image 1." aria-autocomplete="list" aria-controls="recast-image-mentions"></textarea>
           </div>
-          <div id="recast-image-mentions" class="recast-image-mentions" role="listbox" aria-label="Reference images" hidden></div>
+          <div id="recast-image-mentions" class="material-mentions" role="listbox" aria-label="Reference images" hidden></div>
         </div>
       </div>
       <div class="settings-bar" id="recast-settings" role="group" aria-label="Recast settings">
@@ -27,7 +27,7 @@
         <div><select name="resolution" aria-label="Resolution"><option value="">Default resolution</option><option>480p</option><option>720p</option><option>1080p</option></select></div>
       </div>
       <p class="credit-note" id="source-details"></p>
-      <div class="studio-actions"><button type="submit" class="generate" id="generate" disabled>Generate</button></div>
+      <div class="studio-actions">{{generateButton}}</div>
       <p class="credit-note" id="credit-note" role="status"></p>
     </form>
   </div>

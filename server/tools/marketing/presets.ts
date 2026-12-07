@@ -47,6 +47,12 @@ export function registerMarketingPresets(
     }) => {
       const response = await catalog();
       if ("error" in response) throw Error(response.error);
+      // Switching style inside a draft also preserves cleared fields.
+      if (selected_template_id) {
+        configuration.products ??= [];
+        configuration.presenters ??= [];
+        configuration.shot_plan ??= "";
+      }
       const templates = response.items.slice((page - 1) * 3, page * 3);
       const has_next = page * 3 < response.items.length;
       const studio_url = new URL("/app/video-ads", webUrl).href;
@@ -72,7 +78,7 @@ export function registerMarketingPresets(
               has_next,
               studio_url,
               next_step:
-                "After the user selects a template, call open_marketing_studio with the existing configuration, duration_policy and inherit_hook: true. Review Hook compatibility in the creation panel.",
+                "After the user selects a template, call open_marketing_studio with the existing configuration and duration_policy. Review Hook compatibility in the creation panel.",
             }),
           },
         ],

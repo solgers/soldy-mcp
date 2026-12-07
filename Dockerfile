@@ -26,5 +26,6 @@ COPY --from=builder /app/services/mcp/node_modules/ ./node_modules/
 COPY --from=builder /app/services/mcp/package.json ./
 COPY --from=builder /app/services/mcp/dist/ ./dist/
 COPY --from=builder /app/services/mcp/web/src/ ./web/src/
+COPY --from=builder /app/services/mcp/skills/soldy/ ./skills/soldy/
 USER node
 CMD ["node", "dist/http.js"]

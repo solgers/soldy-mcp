@@ -2,12 +2,11 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 
 const friendlyMessages: Record<string, string> = {
   INSUFFICIENT_CREDITS:
-    "Credits balance insufficient. Top up at https://soldy.ai/app/settings/billing",
+    "Insufficient credits. Contact your organization owner.",
   PROJECT_NOT_FOUND: "Project not found. Check the project_id.",
   WORKSPACE_NOT_FOUND: "Workspace not found.",
   BRAND_NOT_FOUND: "Brand not found. Check the brand_id.",
-  PROJECT_LIMIT_EXCEEDED:
-    "Project limit reached. Upgrade your plan or delete old projects.",
+  PROJECT_LIMIT_EXCEEDED: "Project limit reached.",
   RATE_LIMIT_EXCEEDED: "Too many requests. Please try again shortly.",
   BRAND_TASK_NOT_FOUND: "Brand task not found. Check the task_id.",
   API_KEY_REQUIRED: "API Key required. Set SOLDY_API_KEY environment variable.",
@@ -39,21 +38,23 @@ export function formatApiError(resp: {
 
 // Both Studio tools use the same definitive wallet rejection as the website.
 export function insufficientCreditsResult(
-  webUrl: string,
+  webUrl: string | undefined,
   estimate?: { credits: number; available_credits: number },
 ): CallToolResult {
-  const billingUrl = new URL("/pricing#add-on-credits", webUrl).href;
+  const billingUrl = webUrl
+    ? new URL("/pricing#add-on-credits", webUrl).href
+    : undefined;
   return {
     structuredContent: {
       ...estimate,
       status: "insufficient_credits",
       submitted: false,
-      billing_url: billingUrl,
+      ...(billingUrl ? { billing_url: billingUrl } : {}),
     },
     content: [
       {
         type: "text",
-        text: `Not enough credits to generate.${estimate ? ` Required: ${estimate.credits}. Available: ${estimate.available_credits}.` : ""} [Add credits](${billingUrl}) or contact your organization owner.`,
+        text: `Not enough credits to generate.${estimate ? ` Required: ${estimate.credits}. Available: ${estimate.available_credits}.` : ""} ${billingUrl ? `[Add credits](${billingUrl}) or contact your organization owner.` : "Contact your organization owner."}`,
       },
     ],
   };

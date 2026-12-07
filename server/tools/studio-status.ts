@@ -14,7 +14,11 @@ export function registerStudioStatus(
     {
       description:
         "Read one Marketing or Recast task for a text update. Returns its current state and available outputs without opening a card, waiting or submitting a task.",
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       inputSchema: {
         studio: z.enum(["marketing", "recast"]),
         task_id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),

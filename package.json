@@ -20,7 +20,7 @@
     "lint:fix": "biome check --write src/ server/ tests/ scripts/ web/src/",
     "test:package": "bun run build && tsx tests/package.ts",
     "test:smoke": "tsc && tsx tests/smoke.ts",
-    "test:recast": "bun run build && node --test tests/recast.test.mjs"
+    "test:recast": "bun run build && node --test tests/recast.test.mjs tests/recast-upload-chat.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -39,6 +39,7 @@
     "web/src",
     "README.md",
     "config-examples",
+    "skills/soldy",
     "skills/soldy-recast-admin/SKILL.md"
   ],
   "repository": {

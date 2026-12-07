@@ -48,8 +48,16 @@
   text-transform: uppercase;
 }
 
-#form #ad-prompt {
+.marketing-prompt-field {
   flex: 1 1 125px;
+  min-width: 0;
+  position: relative;
+}
+.marketing-prompt-field .material-mentions {
+  position: relative;
+  inset: auto;
+}
+#form #prompt-editor {
   min-width: 0;
   padding: 6px 8px;
   min-height: 78px;
@@ -57,7 +65,37 @@
   background: transparent;
   line-height: 1.55;
 }
-#form #ad-prompt:focus {
+#prompt-editor {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+  outline: none;
+}
+#prompt-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
+}
+.prompt-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: baseline;
+  border-radius: 6px;
+  padding: 0 4px;
+  background: #edf5ff;
+  color: #2469fa;
+  white-space: nowrap;
+}
+.prompt-mention img {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+  align-self: center;
+}
+#form #prompt-editor:focus {
   background: var(--surface);
 }
 #form .settings-bar {
@@ -522,4 +560,62 @@ body.hook-dialog-open {
 #duration-range:focus-visible::-moz-range-thumb {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* Marketing reference picker, scaled to the width of the host card. */
+#material-dialog {
+  max-width: 1160px;
+}
+#material-dialog .dialog-toolbar .tab {
+  border-radius: 9px;
+  padding: 7px 10px;
+}
+#material-search {
+  height: 32px;
+  width: 0;
+  min-width: 64px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  padding: 0 12px;
+}
+#material-dialog .dialog-scroll {
+  padding-top: 16px;
+}
+#material-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+#material-grid .media-option img {
+  object-fit: cover;
+}
+#material-grid .media-option button {
+  border-color: var(--line);
+}
+#material-grid .media-option button[aria-pressed="true"] {
+  border-color: var(--fg);
+  outline: 1px solid var(--fg);
+  outline-offset: -2px;
+}
+#material-grid .upload-option .thumbnail {
+  justify-content: center;
+  align-items: center;
+  background: var(--surface);
+  color: var(--muted);
+}
+#material-dialog .use-material {
+  border-radius: 12px;
+  min-height: 36px;
+  padding-inline: 22px;
+}
+
+@media (max-width: 600px) {
+  #material-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 380px) {
+  #material-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

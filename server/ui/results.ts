@@ -71,7 +71,7 @@ export function generationResult(
   };
 }
 
-export function registerGenerationResult(server: McpServer) {
+export function registerGenerationResult(server: McpServer, webUrl: string) {
   const readHtml = createViewReader(() =>
     renderView(readView("results/generation.html.tmpl"), {
       mediaOrigins: JSON.stringify(mediaOrigins),
@@ -87,6 +87,7 @@ export function registerGenerationResult(server: McpServer) {
         text: readHtml(),
         _meta: {
           ui: {
+            domain: new URL(webUrl).origin,
             csp: {
               resourceDomains: mediaOrigins,
               connectDomains: mediaOrigins,

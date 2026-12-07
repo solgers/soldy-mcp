@@ -15,7 +15,7 @@ const chunkSize = 384 * 1024;
 let reservedBytes = 0;
 let activeUploads = 0;
 const maxActiveUploads = 8;
-type Upload = {
+export type RecastUpload = {
   workspace: string;
   name: string;
   size: number;
@@ -25,19 +25,22 @@ type Upload = {
   expiry?: NodeJS.Timeout;
 };
 
+export const createRecastUploads = () => new Map<string, RecastUpload>();
+
 // Browser-selected files travel in bounded, app-only chunks. No file bytes in
 // model context and no Soldy access token in the iframe.
 export function registerVideoPicker(
   server: McpServer,
   client: SoldyAPIClient,
+  webUrl: string,
   importStored: (
     url: string,
     workspace: string,
     name: string,
   ) => Promise<CallToolResult>,
+  uploads: Map<string, RecastUpload>,
 ) {
-  const uploads = new Map<string, Upload>();
-  async function discard(id: string, entry: Upload) {
+  async function discard(id: string, entry: RecastUpload) {
     if (!uploads.delete(id)) return;
     clearTimeout(entry.expiry);
     reservedBytes -= entry.size;
@@ -60,7 +63,10 @@ export function registerVideoPicker(
           mimeType: "text/html;profile=mcp-app",
           text: html(),
           _meta: {
-            ui: { csp: { resourceDomains: ["blob:"] } },
+            ui: {
+              domain: new URL(webUrl).origin,
+              csp: { resourceDomains: ["blob:"] },
+            },
             "openai/widgetCSP": {
               resource_domains: ["blob:"],
               connect_domains: [],
@@ -77,7 +83,11 @@ export function registerVideoPicker(
       description:
         "Open one video file picker only when a supplied Recast attachment cannot be read, or the user wants to choose a local video. Prefer import_recast_video for an available attachment, local path or HTTPS source. Uploading imports the original and does not start a render.",
       inputSchema: {},
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: { ui: { resourceUri: uri }, "openai/outputTemplate": uri },
     },
     async () => ({
@@ -95,7 +105,11 @@ export function registerVideoPicker(
       title: "Upload selected Recast video",
       description:
         "Card-only transfer of one selected original video. The final part imports it into the current workspace.",
-      annotations: { readOnlyHint: false, destructiveHint: false },
+      annotations: {
+        readOnlyHint: false,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
       inputSchema: {
         upload_id: z.uuid().optional(),

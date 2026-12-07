@@ -188,7 +188,7 @@ try {
   });
   runner.skip(
     "generate_marketing_video",
-    "Requires an exact quote and explicit user credit approval; verified with fixture API in mcp-marketing-studio.",
+    "Requires explicit approval of the displayed estimate; verified with fixture API in mcp-marketing-studio.",
   );
 
   // ---- Avatar Library (avatar_*) ----------------------------------------

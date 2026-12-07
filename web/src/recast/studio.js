@@ -15,100 +15,36 @@ function nextRecastImageKey(reserved) {
 }
 
 function createRecastMentionPicker(prompt, list, getImages) {
-  let options = [];
-  let active = 0;
-  let start = 0;
-
-  function close() {
-    list.hidden = true;
-    prompt.removeAttribute("aria-activedescendant");
-  }
-
-  function highlight(index) {
-    active = index;
-    for (const [i, row] of Array.from(list.children).entries())
-      row.setAttribute("aria-selected", String(i === index));
-    const selected = list.children[index];
-    prompt.setAttribute("aria-activedescendant", selected.id);
-  }
-
-  function use(image) {
-    const end = prompt.selectionEnd;
-    const text = `@${image.reference_key} `;
-    if (prompt.value.length - (end - start) + text.length > prompt.maxLength)
-      return close();
-    prompt.setRangeText(text, start, end, "end");
-    prompt.focus({ preventScroll: true });
-    close();
-    prompt.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
-  function render() {
-    const caret = prompt.selectionEnd;
-    const match = prompt.value
-      .slice(0, caret)
-      .match(/(?<!\w)@([a-z]*[ \t]*\d*)$/i);
-    if (
-      !match ||
-      prompt.selectionStart !== caret ||
-      /\w/.test(prompt.value[caret] ?? "")
-    )
-      return close();
-    const query = (match[1] ?? "").toLowerCase().replace(/[ \t]/g, "");
-    options = getImages().filter(
-      (image) =>
-        StudioUI.safe(image.url) &&
-        image.reference_key.toLowerCase().replace(" ", "").startsWith(query),
-    );
-    if (!options.length) return close();
-    start = caret - match[0].length;
-    list.replaceChildren(
-      ...options.map((image, index) => {
-        const row = StudioUI.el("div", "recast-image-option");
-        row.id = `recast-image-option-${index}`;
-        row.setAttribute("role", "option");
-        const thumbnail = StudioUI.image(image);
-        thumbnail.setAttribute("aria-hidden", "true");
-        row.append(
-          thumbnail,
-          StudioUI.el("span", "", `@${image.reference_key}`),
-          StudioUI.el("span", "recast-image-option-name", image.name),
-        );
-        row.addEventListener("mousedown", (event) => event.preventDefault());
-        row.onclick = () => use(image);
-        return row;
-      }),
-    );
-    list.hidden = false;
-    highlight(0);
-  }
-
-  prompt.addEventListener("input", (event) => {
-    if (event.isComposing) close();
-    else render();
-  });
-  prompt.addEventListener("compositionend", render);
-  prompt.addEventListener("click", render);
-  prompt.addEventListener("blur", close);
-  prompt.addEventListener("keydown", (event) => {
-    if (list.hidden || event.isComposing) return;
-    if (["ArrowDown", "ArrowUp"].includes(event.key)) {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      highlight((active + step + options.length) % options.length);
-      list.children[active].scrollIntoView({ block: "nearest" });
-    } else if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      use(options[active]);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    } else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-      close();
-    }
-  });
-  return { close };
+  return createMaterialMentionPicker(
+    prompt,
+    list,
+    () => {
+      const caret = prompt.selectionEnd;
+      if (prompt.selectionStart !== caret) return null;
+      const match = prompt.value
+        .slice(0, caret)
+        .match(/[@＠]([a-z]*[ \t]*\d*)$/i);
+      if (!match) return null;
+      const start = caret - match[0].length;
+      return {
+        query: match[1],
+        options: getImages().filter((image) => StudioUI.safe(image.url)),
+        insert(image) {
+          const separator = /\w/.test(prompt.value[start - 1] || "") ? " " : "";
+          const text = separator + "@" + image.reference_key + " ";
+          if (
+            prompt.value.length - (caret - start) + text.length >
+            prompt.maxLength
+          )
+            return;
+          prompt.setRangeText(text, start, caret, "end");
+          prompt.focus({ preventScroll: true });
+          prompt.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+      };
+    },
+    "Add a replacement image to mention it.",
+  );
 }
 
 function createRecastEditor(
@@ -133,10 +69,11 @@ function createRecastEditor(
     StudioUI.ratioIcon,
   );
   const updateResolution = settings.bindSelect(form.elements.resolution);
-  const configurations = new Map();
+
   let item,
     returnFocus,
     keepOriginalBgm,
+    model,
     images = [],
     controller;
   const materials = StudioUI.picker(callTool, getCapabilities);
@@ -159,25 +96,18 @@ function createRecastEditor(
       ),
       ratio: form.elements.ratio.value || undefined,
       resolution: form.elements.resolution.value || undefined,
+      ...(model ? { model } : {}),
       keep_original_bgm: keepOriginalBgm,
     };
   }
   async function sync(extra) {
-    const value = readConfiguration();
-    remember(value);
-    await syncConfiguration(value, item, extra);
-  }
-  function remember(configuration) {
-    configurations.set(item.template_id, {
-      ...configuration,
-      images: images.map((image) => ({ ...image })),
-    });
+    await syncConfiguration(readConfiguration(), item, extra);
   }
   async function callRecastTool(name, args) {
     const value = await callTool(name, args);
     if (
       name === "quote_recast_generation" &&
-      value.quote_id &&
+      value.settings &&
       recastMentionKeys(args.user_input).length
     ) {
       const settings = value.settings;
@@ -287,7 +217,6 @@ function createRecastEditor(
   }
   byId("back").onclick = () => {
     if (controller?.locked) return;
-    remember(readConfiguration());
     controller?.dispose();
     materials.close();
     mentions.close();
@@ -303,12 +232,13 @@ function createRecastEditor(
     materials.close();
     mentions.close();
     returnFocus = trigger;
+    // A restored card may resume its saved draft. Change template starts
+    // a fresh recreation, even when the same showcase is selected again.
+    const stored = item
+      ? null
+      : window.openai?.widgetState?.soldyRecastConfiguration;
     item = selected;
-    const stored = window.openai?.widgetState?.soldyRecastConfiguration;
-    const previous =
-      configurations.get(item.template_id) ||
-      (stored?.template_id === item.template_id && stored) ||
-      {};
+    const previous = stored?.template_id === item.template_id ? stored : {};
     const recipe = item.recipe || {},
       values = { ...recipe, ...previous };
     const rows = values.images || [];
@@ -347,19 +277,26 @@ function createRecastEditor(
     source.src = item.reference;
     if (item.referencePoster) source.poster = item.referencePoster;
     else source.removeAttribute("poster");
-    byId("source-name").textContent = item.name;
     const seconds =
-      recipe.duration_seconds ||
-      (item.durationMs && Math.round(item.durationMs / 1000));
+      (item.durationMs && Math.ceil(item.durationMs / 1000)) ||
+      recipe.duration_seconds;
     byId("source-details").textContent = seconds
       ? "Reference video · " + seconds + " s"
       : "Reference video";
-    prompt.value = (previous.user_input || "").replace(
+    const recipePrompt = (recipe.prompt || "").replace(
+      /@\u56fe\u7247([1-9]\d*)/g,
+      (marker, ordinal) =>
+        images[Number(ordinal) - 1]
+          ? "@" + images[Number(ordinal) - 1].reference_key
+          : marker,
+    );
+    prompt.value = (previous.user_input ?? recipePrompt).replace(
       /@material:\[(Image [1-9]\d*)\]/g,
       "@$1",
     );
     form.elements.ratio.value = values.ratio || "";
     form.elements.resolution.value = values.resolution || "";
+    model = values.model;
     keepOriginalBgm = values.keep_original_bgm;
     updateRatio();
     updateResolution();
@@ -386,7 +323,10 @@ function createRecastEditor(
       },
       tools: {
         quote: "quote_recast_generation",
-        creditLabel: "estimated credits",
+        submitArgs: (configuration) => ({
+          ...configuration,
+          request_id: crypto.randomUUID(),
+        }),
         quoteArgs: (configuration) => configuration,
         submit: "generate_recast_video",
         status: "get_recast_generation",

@@ -90,7 +90,13 @@
       ["explore", "Explore"],
       ["trending", "Trending"],
     ],
-    select: openDraft,
+    select(item, trigger) {
+      if (!item.recipe) {
+        showGalleryMessage("This showcase is available for preview only.");
+        return;
+      }
+      openDraft(item, trigger);
+    },
     canFill: () => Boolean(studioCapabilities.catalog_type) && canCall(),
     describe: (item) => ({
       id: item.template_id,

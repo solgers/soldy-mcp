@@ -14,6 +14,9 @@
     entryViewId,
     durationRange,
     syncing = Promise.resolve();
+  const editor = byId("prompt-editor");
+  editor.dataset.placeholder = fields.ad_prompt.placeholder;
+  const renderPrompt = createMarketingPrompt(editor, fields.ad_prompt);
   const calls = new Map();
   const displayedViews = new Set();
   // Only the local development card emits this trace. Never log form data or tool payloads.
@@ -184,17 +187,17 @@
   function updateHook() {
     const button = byId("choose-hook");
     const supported = output.hook_capable === true;
-    button.closest(".hook-pill").hidden = !supported;
+    button.closest(".hook-pill").hidden = !supported && !state.hook;
     const enabled = supported && canCall() && output.can_browse_hooks;
     button.disabled = !enabled || Boolean(controller?.locked);
-    const hook = supported ? state.hook : undefined;
+    const hook = state.hook;
     byId("hook-label").textContent = hook?.name || "Choose hook";
     const action = hook ? `Change hook: ${hook.name}` : "Choose hook";
     button.title = enabled
       ? action
       : "Hooks are unavailable on this connection";
     button.setAttribute("aria-label", action);
-    byId("hook-clear").hidden = !hook || !enabled;
+    byId("hook-clear").hidden = !hook || Boolean(controller?.locked);
     const hookPrompt = hook?.display_prompt;
     byId("hook-summary").hidden = !hookPrompt;
     byId("hook-prompt").textContent = hookPrompt || "";
@@ -225,6 +228,44 @@
     // A new host request can supersede a click while its tool is running.
     if (output.view_id !== from && output.view_id !== next.view_id) return;
     entryViewId = entry;
+    // The click owns the editable inputs. The tool owns resolved template,
+    // Hook compatibility, allowed settings and pricing capabilities.
+    if (
+      name === "open_marketing_studio" &&
+      next.mode === "marketing" &&
+      next.configuration?.marketing_template_id === args.marketing_template_id
+    ) {
+      const returned = next.configuration;
+      const inputs = {};
+      for (const key of [
+        "products",
+        "presenters",
+        "user_request",
+        "shot_plan",
+      ]) {
+        if (
+          args[key] !== undefined &&
+          JSON.stringify(returned[key]) !== JSON.stringify(args[key])
+        ) {
+          inputs[key] = args[key];
+        }
+      }
+      next.configuration = { ...returned, ...inputs };
+      // A notification can render this result before the RPC reply. Only
+      // correct unchanged fields of that exact view; preserve intervening edits.
+      if (output.view_id === next.view_id && state) {
+        const unchanged = Object.entries(inputs).filter(
+          ([key]) =>
+            JSON.stringify(state[key]) === JSON.stringify(returned[key]),
+        );
+        if (unchanged.length) {
+          Object.assign(state, Object.fromEntries(unchanged));
+          fields.ad_prompt.value = combinedPrompt(state);
+          drawMaterials();
+          controller?.refresh();
+        }
+      }
+    }
     if (next.view_id !== output.view_id) render(next);
     const current = {
       studio: "marketing",
@@ -260,6 +301,7 @@
     }
   };
   function drawMaterials() {
+    renderPrompt(state);
     const groups = byId("groups");
     groups.replaceChildren();
     for (const [key, label, required] of [
@@ -512,10 +554,12 @@
       state.settings.resolution,
     );
     setDuration(restoredRange || next.duration_range, state.settings.duration);
-    hookNote.textContent =
-      next.removed_hook && !state.hook
-        ? `Removed ${next.removed_hook.name} because this template does not support it.`
-        : "";
+    const hookMismatch = () =>
+      next.hook_preset_mismatch &&
+      state.hook?.id === next.configuration.hook?.id;
+    hookNote.textContent = hookMismatch()
+      ? "Choose another template or change or clear the hook to generate."
+      : "";
     const adjustment = next.duration_adjustment;
     durationNote.textContent =
       adjustment &&
@@ -540,18 +584,20 @@
       callTool: tool,
       downloadHost: { call: rpc, capabilities: () => capabilities },
       canGenerate: () => next.can_generate && canCall(),
-      validate: () =>
-        state.products.length > 1 || state.presenters.length > 1
-          ? "Choose one product and one presenter in the media slots"
-          : !state.products.length ||
-              state.products.some((a) => !StudioUI.safe(a.url))
-            ? "Add a product image"
-            : (next.requires_avatar && !state.presenters.length) ||
-                state.presenters.some((a) => !StudioUI.safe(a.url))
-              ? "Add a presenter image"
-              : !form.checkValidity()
-                ? "Check the generation settings"
-                : "",
+      validate: () => {
+        if (hookMismatch()) return true;
+        if (state.products.length > 1 || state.presenters.length > 1)
+          return "Choose one product and one presenter in the media slots";
+        if (
+          !state.products.length ||
+          (next.requires_avatar && !state.presenters.length) ||
+          [...state.products, ...state.presenters].some(
+            (asset) => !StudioUI.safe(asset.url),
+          )
+        )
+          return true; // Normal empty slot: keep Generate disabled without an error.
+        return form.checkValidity() ? "" : "Check the generation settings";
+      },
       tools: {
         quote: "quote_marketing_generation",
         quoteArgs: (configuration) => ({ configuration }),

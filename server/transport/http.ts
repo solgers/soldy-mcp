@@ -9,6 +9,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { OAuthExchangeError, type OAuthIdentity } from "../auth/soldy.js";
 import type { McpLog } from "../logging.js";
 import { createServer } from "../server.js";
+import { createRecastUploads } from "../tools/recast/video-picker.js";
 
 interface TransportConfig {
   issuer: string;
@@ -25,6 +26,7 @@ function identityKey(identity: OAuthIdentity): string {
     identity.org_id,
     identity.client_id,
     identity.sid,
+    identity.workspace,
   ]);
 }
 
@@ -44,6 +46,10 @@ export function createHttpMCPServer(
   const metadataPath = `/.well-known/oauth-protected-resource${endpoint.pathname === "/" ? "" : endpoint.pathname}`;
   const metadataUrl = new URL(metadataPath, endpoint).href;
   const metadataRoot = "/.well-known/oauth-protected-resource";
+  const grants = new Map<
+    string,
+    { uploads: ReturnType<typeof createRecastUploads>; lastUsed: number }
+  >();
   const sessions = new Map<
     string,
     {
@@ -135,12 +141,13 @@ export function createHttpMCPServer(
       json(res, 400, { error: "Invalid session header" });
       return;
     }
+    const key = identityKey(identity);
     let session = sessionId ? sessions.get(sessionId) : undefined;
     if (sessionId && !session) {
       json(res, 404, { error: "MCP session expired; reconnect" });
       return;
     }
-    if (session && session.identity !== identityKey(identity)) {
+    if (session && session.identity !== key) {
       json(res, 403, { error: "MCP session belongs to another authorization" });
       return;
     }
@@ -152,6 +159,15 @@ export function createHttpMCPServer(
       if (sessions.size >= 1000) {
         json(res, 503, { error: "MCP session capacity reached" });
         return;
+      }
+      let grant = grants.get(key);
+      if (!grant) {
+        if (grants.size >= 1000) {
+          json(res, 503, { error: "MCP authorization capacity reached" });
+          return;
+        }
+        grant = { uploads: createRecastUploads(), lastUsed: Date.now() };
+        grants.set(key, grant);
       }
       const { server } = createServer(
         config.apiUrl,
@@ -170,6 +186,7 @@ export function createHttpMCPServer(
             name: identity.workspaceName,
           },
         },
+        grant.uploads,
       );
       const entry = {
         server,
@@ -192,6 +209,8 @@ export function createHttpMCPServer(
       session = entry;
     }
     session.touchedAt = Date.now();
+    const grant = grants.get(key);
+    if (grant) grant.lastUsed = session.touchedAt;
     const current = session;
     res.once("close", () => {
       if (!current.transport.sessionId) void current.server.close();
@@ -252,12 +271,16 @@ export function createHttpMCPServer(
         void session.server.close();
       }
     }
+    for (const [key, grant] of grants) {
+      if (Date.now() - grant.lastUsed > 60 * 60 * 1000) grants.delete(key);
+    }
   }, 60000);
   cleanup.unref();
   http.once("close", () => {
     clearInterval(cleanup);
     for (const session of sessions.values()) void session.server.close();
     sessions.clear();
+    grants.clear();
   });
   return http;
 }

@@ -11,7 +11,9 @@
 </div>
 <div class="composer-body">
   <fieldset id="configuration-fields" aria-label="Ad media"><div class="material-groups creative-materials" id="groups"></div></fieldset>
-  <textarea id="ad-prompt" name="ad_prompt" aria-label="Ad prompt" maxlength="5000" rows="3" placeholder="Describe your ad…"></textarea>
+  <textarea hidden id="ad-prompt" name="ad_prompt" aria-label="Ad prompt" maxlength="5000" rows="3" placeholder="Optional: add one specific detail you'd like to include…"></textarea>
+  <div class="marketing-prompt-field"><div id="prompt-editor" aria-autocomplete="list" aria-controls="marketing-mentions" role="textbox" aria-label="Ad prompt" aria-multiline="true" contenteditable="true" data-lock-on-submit></div>
+  <div id="marketing-mentions" class="material-mentions" role="listbox" aria-label="Selected media" hidden></div></div>
 </div>
 <div class="settings-bar" id="settings-bar" role="group" aria-label="Ad settings">
   <div class="hook-pill" hidden><button class="hook-control" type="button" id="choose-hook" aria-haspopup="dialog" aria-controls="hook-dialog" aria-expanded="false"><span id="hook-label">Choose hook</span></button><button type="button" id="hook-clear" aria-label="Remove hook" title="Remove hook" hidden>×</button></div>
@@ -26,7 +28,7 @@
       <input type="range" id="duration-range" name="duration" min="4" max="15" step="1" value="4">
     </div>
   </div>
-  <button class="generate" id="generate" type="submit" disabled>Generate</button>
+  {{generateButton}}
 </div>
 <p class="setting-note" id="hook-note" role="status"></p>
   <p class="setting-note" id="duration-note" role="status"></p>
@@ -34,6 +36,7 @@
 </form></div><p id="status" class="studio-status" role="status" aria-live="polite"></p>
 </main>
 {{materialDialog}}{{hookDialog}}<script>{{sharedScript}}
+{{promptScript}}
 {{presetsScript}}
 {{hookScript}}
 {{hookPresetsScript}}

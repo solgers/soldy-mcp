@@ -5,7 +5,15 @@
   let seq = 0,
     origin,
     hostTools = false,
-    canSync = false;
+    canSync = false,
+    canMessage = false,
+    tracking,
+    choseFile = false,
+    closed = false;
+  const notified = new Set();
+  window.addEventListener("pagehide", () => {
+    closed = true;
+  });
   const send = (message) =>
     window.parent.postMessage(
       { jsonrpc: "2.0", ...message },
@@ -104,17 +112,73 @@
           : "Original video imported. Processing…");
     status.textContent += ` Reference: ${ref.reference_id}`;
   }
-  async function report(ref) {
+  async function continueInChat(ref) {
+    if (closed || notified.has(ref.reference_id)) return;
+    notified.add(ref.reference_id);
+    const ids = [ref.reference_id, ref.template_id].filter(
+      (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id),
+    );
+    const text = `My Recast original is ready (${ids.join(", ")}). Continue in chat using my previous edit request and assets. Ask only for what is missing, or quote the edit for my approval. Do not open a creation card or generate yet.`;
+    try {
+      if (canMessage) {
+        const reply = await request("ui/message", {
+          role: "user",
+          content: [{ type: "text", text }],
+        });
+        if (!reply?.isError) return;
+      } else if (window.openai?.sendFollowUpMessage) {
+        await window.openai.sendFollowUpMessage({ prompt: text });
+        return;
+      }
+    } catch {
+      // A lost acknowledgement may already have started a turn. Never resend.
+    }
+    status.textContent += " Continue in chat using this reference.";
+  }
+  function report(ref) {
     renderReference(ref);
-    await window.openai?.setWidgetState?.({ recastReference: ref });
+    // The ready message carries the reference even if context sync is unavailable.
     if (canSync)
-      await request("ui/update-model-context", {
+      void request("ui/update-model-context", {
         structuredContent: { recast_reference: ref },
-      });
+      }).catch(() => {});
+    if (ref.status === "ready") void continueInChat(ref);
+    try {
+      Promise.resolve(
+        window.openai?.setWidgetState?.({ recastReference: ref }),
+      ).catch(() => {});
+    } catch {
+      // Persistence is optional. Keep tracking the upload in this card.
+    }
+  }
+  async function track(ref) {
+    if (tracking === ref.reference_id) return;
+    tracking = ref.reference_id;
+    try {
+      for (
+        let i = 0;
+        ["pending", "processing", "queued"].includes(ref.status);
+        i++
+      ) {
+        await new Promise((resolve) =>
+          setTimeout(resolve, i < 30 ? 2000 : 15000),
+        );
+        if (closed) return;
+        ref = await call("get_recast_reference", { reference_id: tracking });
+        if (closed) return;
+        report(ref);
+      }
+    } catch {
+      status.textContent = `Imported ${ref.reference_id}. Check its status in chat.`;
+    } finally {
+      tracking = undefined;
+      input.disabled = ref.status !== "failed";
+    }
   }
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file) return;
+    choseFile = true;
     input.disabled = true;
     let ref;
     try {
@@ -152,25 +216,16 @@
           id = result.upload_id;
         }
       }
-      await report(ref);
-      for (
-        let i = 0;
-        i < 30 && ["pending", "processing", "queued"].includes(ref.status);
-        i++
-      ) {
-        await new Promise((r) => setTimeout(r, 2000));
-        ref = await call("get_recast_reference", {
-          reference_id: ref.reference_id,
-        });
-        await report(ref);
-      }
+      report(ref);
+      if (["pending", "processing", "queued"].includes(ref.status))
+        await track(ref);
     } catch (e) {
       status.textContent = ref
         ? `Imported ${ref.reference_id}. Check its status to continue.`
         : e.message;
     } finally {
       input.value = "";
-      input.disabled = Boolean(ref) && ref.status !== "failed";
+      input.disabled = Boolean(ref) && document.querySelector(".picker").hidden;
     }
   };
   function init() {
@@ -178,6 +233,11 @@
     if (saved?.reference_id) {
       renderReference(saved);
       input.disabled = saved.status !== "failed";
+      if (
+        (hostTools || window.openai?.callTool) &&
+        ["pending", "processing", "queued"].includes(saved.status)
+      )
+        void track(saved);
       return;
     }
     status.textContent =
@@ -195,9 +255,9 @@
     .then((r) => {
       hostTools = Boolean(r.hostCapabilities?.serverTools);
       canSync = Boolean(r.hostCapabilities?.updateModelContext);
+      canMessage = Boolean(r.hostCapabilities?.message?.text);
       send({ method: "ui/notifications/initialized", params: {} });
-      if (!input.files?.length && !status.textContent.includes("Reference:"))
-        init();
+      if (!choseFile) init();
     })
     .catch(() => {
       if (!window.openai?.callTool)

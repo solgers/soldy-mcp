@@ -52,6 +52,8 @@ interface MarketingTemplateRow {
   poster_url?: string;
   recreate_payload?: {
     module?: string;
+    prompt?: string;
+    image_url?: unknown;
     model?: string;
     ratio?: string;
     duration?: number;
@@ -77,6 +79,7 @@ export interface PlannedTemplate {
   }>;
   duration_range: DurationRange;
   duration_range_with_hook: DurationRange | null;
+  example?: ReturnType<typeof templateExample>;
   defaults?: {
     model?: string;
     ratio?: string;
@@ -85,6 +88,47 @@ export interface PlannedTemplate {
   };
   preview_url?: string;
   poster_url?: string;
+}
+
+const templateRef = z.object({
+  id: z.string().trim().min(1),
+  type: z.enum(["product", "avatar"]),
+  url: z.url({ protocol: /^https$/ }),
+  thumbnail_url: z.string().nullish(),
+});
+
+// The website's template wall groups role-tagged references into two slots.
+function templateExample(
+  recipe: NonNullable<MarketingTemplateRow["recreate_payload"]>,
+) {
+  const images = (
+    Array.isArray(recipe.image_url) ? recipe.image_url : []
+  ).flatMap((entry: unknown) => {
+    const parsed = templateRef.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+  function slot(role: "product" | "avatar", name: string) {
+    const [image, ...otherViews] = images.filter((item) => item.type === role);
+    if (!image) return [];
+    return [
+      {
+        id: image.id,
+        name,
+        url: image.url,
+        ...(otherViews.length
+          ? { additional_urls: otherViews.map((view) => view.url) }
+          : {}),
+        ...(image.thumbnail_url?.startsWith("https://")
+          ? { thumbnail_url: image.thumbnail_url }
+          : {}),
+      },
+    ];
+  }
+  return {
+    products: slot("product", "Product"),
+    presenters: slot("avatar", "Avatar"),
+    shot_plan: recipe.prompt?.trim() || "",
+  };
 }
 
 function hookPolicyMode(hookConfig: unknown): string {
@@ -150,6 +194,9 @@ function toPlannedTemplates(rows: MarketingTemplateRow[]): PlannedTemplate[] {
       duration_range_with_hook: hookCapable
         ? templateDurationRange(row.hook_config, true)
         : null,
+      example: row.recreate_payload
+        ? templateExample(row.recreate_payload)
+        : undefined,
       defaults: row.recreate_payload
         ? {
             model: row.recreate_payload.model,
@@ -173,7 +220,6 @@ export function registerMarketingTools(
   server: McpServer,
   client: SoldyAPIClient,
   webUrl = DEFAULT_WEB_URL,
-  catalogOnly = false,
 ) {
   /** Published Marketing Studio templates (the web preset wall's own source). */
   async function fetchPublishedTemplates(): Promise<
@@ -191,6 +237,20 @@ export function registerMarketingTools(
     }
   }
 
+  async function fetchUserHooks(
+    page: number,
+    pageSize: number,
+  ): Promise<ApiResponse<HookTemplateRow[]>> {
+    // The user's private Hooks do not belong to a single workspace.
+    if (client.authorizedWorkspaceId) return { code: 0, msg: "", data: [] };
+    return client
+      .get<HookTemplateRow[]>("/public/hook-templates/user/list", {
+        page: String(page),
+        page_size: String(pageSize),
+      })
+      .catch(() => ({ code: -1, msg: "", data: [] }));
+  }
+
   /** Hooks Studio opening-hook library (presets + the user's own hooks). */
   async function fetchHooks(
     pageSize: number,
@@ -204,12 +264,7 @@ export function registerMarketingTools(
           page: String(page),
           page_size: String(pageSize),
         }),
-        client
-          .get<HookTemplateRow[]>("/public/hook-templates/user/list", {
-            page: String(page),
-            page_size: String(pageSize),
-          })
-          .catch(() => ({ code: -1, msg: "", data: [] })),
+        fetchUserHooks(page, pageSize),
       ]);
       if (presets.code !== 0) return { error: formatApiError(presets) };
       return {
@@ -229,7 +284,11 @@ export function registerMarketingTools(
         "Read published Marketing Studio ad templates, preview URLs, required product/presenter assets, compatible Hook rules and default settings. Returns data for planning and workflow orchestration. Use show_marketing_presets when the user wants an interactive template picker. Does not submit generation.",
       inputSchema: {},
       _meta: appAndModel,
-      annotations: { readOnlyHint: true, destructiveHint: false },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
     },
     async () => {
       const catalog = await fetchPublishedTemplates();
@@ -244,8 +303,7 @@ export function registerMarketingTools(
   registerMarketingStudio(server, client, fetchPublishedTemplates, webUrl);
   registerMarketingPresets(server, fetchPublishedTemplates, webUrl);
   registerMarketingGeneration(server, client, webUrl, fetchPublishedTemplates);
-  if (catalogOnly) return;
-  registerHookPresets(server, fetchPublishedTemplates, fetchHooks, webUrl);
+  registerHookPresets(server, fetchHooks, webUrl);
   const hooksTool = server.tool(
     "list_hook_presets",
     "Read opening Hook presets and user Hooks, including previews and public display copy. Pass marketing_template_id for compatibility and duration limits. For a browse-all picker, set include_incompatible to keep the full page and annotate compatibility; workflows can omit it for a compatible-only query. Use show_hook_presets for the standalone interactive catalog.",
@@ -312,12 +370,7 @@ export function registerMarketingTools(
           isError: true,
         };
       }
-      const user = await client
-        .get<HookTemplateRow[]>("/public/hook-templates/user/list", {
-          page: String(page),
-          page_size: String(pageSize),
-        })
-        .catch(() => ({ code: -1, msg: "", data: [] }));
+      const user = await fetchUserHooks(page, pageSize);
       const hasNext = (response: ApiResponse<HookTemplateRow[]>) =>
         response.code === 0 &&
         (response.page?.has_more ??
@@ -341,13 +394,18 @@ export function registerMarketingTools(
   );
 
   hooksTool.update({
-    annotations: { readOnlyHint: true },
+    annotations: {
+      readOnlyHint: true,
+      openWorldHint: false,
+      destructiveHint: false,
+    },
     _meta: {
       "openai/widgetAccessible": true,
       ui: { visibility: ["app", "model"] },
     },
   });
 
+  if (client.authorizedWorkspaceId) return;
   const historyTool = server.tool(
     "list_marketing_generations",
     "List Marketing Studio ad generation history, with pagination and optional status, project and Hook filters. Returns task IDs and share links. Use get_marketing_generation for a task result; browsing never resubmits it.",
@@ -432,6 +490,10 @@ export function registerMarketingTools(
     },
   );
   historyTool.update({
-    annotations: { readOnlyHint: true, destructiveHint: false },
+    annotations: {
+      readOnlyHint: true,
+      openWorldHint: false,
+      destructiveHint: false,
+    },
   });
 }

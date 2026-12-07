@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -9,7 +8,7 @@ import { appAndModel } from "../../ui/resources.js";
 import { generationResult, resultTemplate } from "../../ui/results.js";
 
 import { fileInput, storeChatVideo, storeLocalVideo } from "./video-input.js";
-import { registerVideoPicker } from "./video-picker.js";
+import { type RecastUpload, registerVideoPicker } from "./video-picker.js";
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const httpsUrl = z.url({ protocol: /^https$/ });
@@ -23,7 +22,7 @@ const edit = z.object({
   images: z
     .array(
       z.object({
-        type: z.enum(["product", "avatar", "reference"]),
+        type: z.enum(["product", "avatar", "reference"]).default("reference"),
         url: httpsUrl,
         reference_key: z.string().trim().min(1).max(64).optional(),
       }),
@@ -100,25 +99,13 @@ function referenceResult(response: ApiResponse, workspace: string | undefined) {
     error: ref.error_message || ref.failure_reason,
   });
 }
-type Quote = {
-  id: string;
-  credits: number;
-  expires: number;
-  workspace_id: string;
-  template_id: string;
-  reference: string;
-  data: z.infer<typeof edit> &
-    z.infer<typeof outputSettings> & { duration: number };
-  submitting?: boolean;
-  task?: { task_id: string; project_id: string; status: string };
-};
 const accepted = z.object({ task_id: id, project_id: id, status: z.string() });
 export function registerRecastGeneration(
   server: McpServer,
   client: SoldyAPIClient,
   webUrl: string,
+  uploads = new Map<string, RecastUpload>(),
 ) {
-  const quotes = new Map<string, Quote>();
   const scope = client.authorizedWorkspaceId
     ? { workspace_id: client.authorizedWorkspaceId }
     : undefined;
@@ -142,8 +129,13 @@ export function registerRecastGeneration(
     basename(name)
       .trim()
       .replace(/\.(mp4|mov|mkv)$/i, "");
-  registerVideoPicker(server, client, (url, workspace, name) =>
-    importSource(url, workspace, videoCaption(name), true),
+  registerVideoPicker(
+    server,
+    client,
+    webUrl,
+    (url, workspace, name) =>
+      importSource(url, workspace, videoCaption(name), true),
+    uploads,
   );
   server.registerTool(
     "import_recast_video",
@@ -159,7 +151,11 @@ export function registerRecastGeneration(
         source_url: httpsUrl.optional(),
         caption: z.string().trim().max(200).optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false },
+      annotations: {
+        readOnlyHint: false,
+        openWorldHint: true,
+        destructiveHint: false,
+      },
       _meta: { "openai/fileParams": ["file"] },
     },
     async ({ source_url, local_path, file, caption }) => {
@@ -186,7 +182,11 @@ export function registerRecastGeneration(
       description:
         "Read the processing state of a reference imported by import_recast_video. Returns template_id when ready, or an import failure. Does not start video generation.",
       inputSchema: { reference_id: id },
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: appAndModel,
     },
     async ({ reference_id }) =>
@@ -195,69 +195,90 @@ export function registerRecastGeneration(
         client.authorizedWorkspaceId,
       ),
   );
+  async function prepare(template_id: string, changes: z.infer<typeof edit>) {
+    if (scope && !template_id.startsWith("rctpl_"))
+      throw new Error("Select a published or imported Studio template.");
+    const template = data(
+      await client.get(`/public/recast/templates/${template_id}`),
+      z.object({
+        video_url: httpsUrl,
+        duration_ms: z.number().int().positive(),
+        recreate_payload: z
+          .object({
+            model: z.string().nullish(),
+            resolution: z.string().nullish(),
+            ratio: z.string().nullish(),
+            keep_original_bgm: z.boolean().nullish(),
+          })
+          .nullish(),
+      }),
+    );
+    const recipe = template.recreate_payload;
+    const settings = outputSettings.parse({
+      model: changes.model ?? (recipe?.model || "doubao-seedance-2-5-260628"),
+      resolution: changes.resolution ?? (recipe?.resolution || "720p"),
+      ratio: changes.ratio ?? (recipe?.ratio || "9:16"),
+      keep_original_bgm:
+        changes.keep_original_bgm ?? recipe?.keep_original_bgm ?? false,
+    });
+    // Match the output duration used by Recast task acceptance.
+    const model = settings.model.toLowerCase();
+    const maxSeconds = [
+      "doubao-seedance-2-5-260628",
+      "seedance-2.5",
+      "kling-4-edit",
+    ].includes(model)
+      ? 30
+      : 15;
+    const tailMs = model === "kling-4-edit" ? 0 : 200;
+    if (model === "kling-4-edit" && settings.resolution === "480p")
+      throw new Error(
+        "Kling 4 Edit supports 720p or 1080p. Confirm a supported resolution before quoting again.",
+      );
+    if (
+      template.duration_ms < 4000 ||
+      template.duration_ms > maxSeconds * 1000 + tailMs
+    )
+      throw new Error(
+        `Reference is ${template.duration_ms / 1000}s. ${settings.model} accepts reference clips from 4s to ${(maxSeconds * 1000 + tailMs) / 1000}s. Keep the original and ask before trimming or switching models.`,
+      );
+    const duration = Math.min(
+      maxSeconds,
+      Math.ceil(template.duration_ms / 1000),
+    );
+    const configuration = prepareRecastInputs(changes);
+    return {
+      template,
+      settings,
+      duration,
+      configuration,
+      data: { ...configuration.inputs, ...settings, duration },
+    };
+  }
   server.registerTool(
     "quote_recast_generation",
     {
       description:
-        "Quote one real Studio render. Use the selected original Studio template ID, approved assets and instructions. For a price check, only template_id is required. A prompt or selected image is needed to generate. Fresh images are numbered in selection order. Preserve existing reference_key values. If a referenced image is missing, return the estimate without a quote ID. Supply the missing input and quote again before generation. Published recipe images may be reused when requested. Omit settings the user left open to use template and Studio defaults. Validate explicit settings through Studio pricing. Check available credits before approval. Insufficient funds return the estimate and balance without a quote ID; do not submit. Show the workspace, inputs and estimated credits. Soldy calculates the actual cost when it accepts the task.",
+        "Quote one real Studio render. Use the selected original Studio template ID, approved assets and instructions. For a price check, only template_id is required. A prompt or selected image is needed to generate. Fresh images are numbered in selection order. Preserve existing reference_key values. If a referenced image is missing, return the estimate. Supply the missing input and quote again before generation. Published recipe images may be reused when requested. Omit settings the user left open to use template and Studio defaults. Validate explicit settings through Studio pricing. Check available credits before approval. Insufficient funds return the estimate and balance; do not submit. Show the workspace, inputs and estimated credits. Soldy calculates the actual cost when it accepts the task.",
       inputSchema: { template_id: id, ...edit.shape },
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: {
         ui: { visibility: ["app", "model"] },
         "openai/widgetAccessible": true,
       },
     },
     async ({ template_id, ...changes }) => {
-      if (scope && !template_id.startsWith("rctpl_"))
-        throw new Error("Select a published or imported Studio template.");
-      const template = data(
-        await client.get(`/public/recast/templates/${template_id}`),
-        z.object({
-          video_url: httpsUrl,
-          duration_ms: z.number().int().positive(),
-          recreate_payload: z
-            .object({
-              model: z.string().nullish(),
-              resolution: z.string().nullish(),
-              ratio: z.string().nullish(),
-              keep_original_bgm: z.boolean().nullish(),
-            })
-            .nullish(),
-        }),
-      );
-      const recipe = template.recreate_payload;
-      const settings = outputSettings.parse({
-        model: changes.model ?? (recipe?.model || "doubao-seedance-2-5-260628"),
-        resolution: changes.resolution ?? (recipe?.resolution || "720p"),
-        ratio: changes.ratio ?? (recipe?.ratio || "9:16"),
-        keep_original_bgm:
-          changes.keep_original_bgm ?? recipe?.keep_original_bgm ?? false,
-      });
-      // Match the output duration used by Recast task acceptance.
-      const model = settings.model.toLowerCase();
-      const maxSeconds = [
-        "doubao-seedance-2-5-260628",
-        "seedance-2.5",
-        "kling-4-edit",
-      ].includes(model)
-        ? 30
-        : 15;
-      const tailMs = model === "kling-4-edit" ? 0 : 200;
-      if (model === "kling-4-edit" && settings.resolution === "480p")
-        throw new Error(
-          "Kling 4 Edit supports 720p or 1080p. Confirm a supported resolution before quoting again.",
-        );
-      if (
-        template.duration_ms < 4000 ||
-        template.duration_ms > maxSeconds * 1000 + tailMs
-      )
-        throw new Error(
-          `Reference is ${template.duration_ms / 1000}s. ${settings.model} accepts reference clips from 4s to ${(maxSeconds * 1000 + tailMs) / 1000}s. Keep the original and ask before trimming or switching models.`,
-        );
-      const duration = Math.min(
-        maxSeconds,
-        Math.ceil(template.duration_ms / 1000),
-      );
+      const {
+        template,
+        settings,
+        duration,
+        configuration,
+        data: taskData,
+      } = await prepare(template_id, changes);
       const estimate = await client.post("/public/credits/video-estimate", {
         type: "recast",
         duration,
@@ -280,11 +301,13 @@ export function registerRecastGeneration(
       );
       const available = await client.availableCredits();
       if (credits > 0 && available < credits)
-        return insufficientCreditsResult(webUrl, {
-          credits,
-          available_credits: available,
-        });
-      const configuration = prepareRecastInputs(changes);
+        return insufficientCreditsResult(
+          client.authorizedWorkspaceId ? undefined : webUrl,
+          {
+            credits,
+            available_credits: available,
+          },
+        );
       if (configuration.missing) {
         return result({
           status: "estimate_only",
@@ -295,29 +318,13 @@ export function registerRecastGeneration(
           template_id,
         });
       }
-      for (const [key, q] of quotes)
-        if (q.expires <= Date.now() && !q.submitting) quotes.delete(key);
-      if (quotes.size >= 100)
-        throw new Error("Too many active quotes. Please try again later.");
-      const quote: Quote = {
-        id: randomUUID(),
-        expires: Date.now() + 15 * 60_000,
-        credits,
-        template_id,
-        workspace_id: await client.getDefaultWorkspaceId(),
-        reference: template.video_url,
-        data: { ...configuration.inputs, ...settings, duration },
-      };
-      quotes.set(quote.id, quote);
       return result({
-        quote_id: quote.id,
-        available_credits: available,
-        expires_at: new Date(quote.expires).toISOString(),
         credits,
-        workspace_id: quote.workspace_id,
+        available_credits: available,
+        workspace_id: await client.getDefaultWorkspaceId(),
         template_id,
-        reference: quote.reference,
-        settings: quote.data,
+        reference: template.video_url,
+        settings: taskData,
       });
     },
   );
@@ -326,44 +333,43 @@ export function registerRecastGeneration(
     {
       title: "Generate Recast video",
       description:
-        "Create one paid Recast video from quote_recast_generation. Call only after the user approves the exact reference, replacements, workspace and estimated cost in chat or clicks the card's priced Generate button. Pass the displayed estimate as approved_credits. Soldy calculates the actual cost at submission. Each quote has a stable idempotency key; reusing it returns the existing task. After a lost response, retry only with the same still-valid approved quote. For chat submissions, report the returned receipt and end the turn. A changed configuration requires a new quote and approval.",
+        "Submit the approved Recast configuration once. Use the same request_id when retrying the same submission. A click on the priced button or explicit chat approval confirms the estimate.",
       inputSchema: {
-        quote_id: z.uuid(),
-        approved_credits: z.number().int().nonnegative(),
+        template_id: id,
+        ...edit.shape,
+        request_id: z.uuid().optional(),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false },
+      annotations: {
+        readOnlyHint: false,
+        openWorldHint: false,
+        destructiveHint: true,
+      },
       _meta: appAndModel,
     },
-    async ({ quote_id, approved_credits }) => {
-      const q = quotes.get(quote_id);
-      if (!q) throw new Error("Quote unavailable. Request a new quote.");
-      if (q.task) return result(q.task);
-      if (q.submitting) throw new Error("Submission already in progress.");
-      if (q.expires <= Date.now() || q.credits !== approved_credits)
-        throw new Error("Quote expired or changed. Request a new quote.");
-      q.submitting = true;
-      try {
-        if ((await client.getDefaultWorkspaceId()) !== q.workspace_id)
-          throw new Error("Workspace changed. Request a new quote.");
-        const response = await client.post(
-          "/public/recast/tasks",
-          {
-            workspace_id: q.workspace_id,
-            template_id: q.template_id,
-            data: q.data,
-          },
-          // Keep the key formerly namespaced by the API for remote grants.
-          {
-            idempotencyKey: client.authorizedWorkspaceId ? `mcp:${q.id}` : q.id,
-          },
+    async ({ template_id, request_id, ...changes }) => {
+      const draft = await prepare(template_id, changes);
+      if (draft.configuration.missing)
+        throw new Error(draft.configuration.missing);
+      const response = await client.post(
+        "/public/recast/tasks",
+        {
+          workspace_id: await client.getDefaultWorkspaceId(),
+          template_id,
+          data: draft.data,
+        },
+        request_id
+          ? {
+              idempotencyKey: client.authorizedWorkspaceId
+                ? `mcp:${request_id}`
+                : request_id,
+            }
+          : undefined,
+      );
+      if (response.code !== 0 && response.msg_code === "INSUFFICIENT_CREDITS")
+        return insufficientCreditsResult(
+          client.authorizedWorkspaceId ? undefined : webUrl,
         );
-        if (response.code !== 0 && response.msg_code === "INSUFFICIENT_CREDITS")
-          return insufficientCreditsResult(webUrl);
-        q.task = data(response, accepted);
-        return result(q.task);
-      } finally {
-        q.submitting = false;
-      }
+      return result(data(response, accepted));
     },
   );
   server.registerTool(
@@ -372,7 +378,11 @@ export function registerRecastGeneration(
       description:
         "Open the Recast result card for preview or download. The card updates its own progress. For a text status request use get_studio_generation_status.",
       inputSchema: { task_id: id },
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: {
         ...appAndModel,
         ...resultTemplate,

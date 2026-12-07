@@ -22,34 +22,52 @@ export async function persistQuickReference(
     const upload = await client.uploadBlob("/public/material", blob, name);
     if (upload.code !== 0)
       throw new Error(upload.msg || "Reference upload failed.");
-    const file = uploadedFile.parse(upload.data);
-    if (file.type !== kind || file.filesize !== blob.size)
-      throw new Error("Uploaded reference does not match its input slot.");
-    const saved = await client.post("/public/material-library/upload", {
-      workspace_id: await client.getDefaultWorkspaceId(),
-      gcs_url: [file.url],
-      media_type: kind,
-      material_category: "unknown",
-      material_role: "user",
-      upload_origin: "quick_generation",
-      idempotency_key: name,
-      description_info: { name, upload_source: "quick_generation" },
-      material_info: [
-        {
-          url: file.url,
-          filesize: file.filesize,
-          mime_type: file.mime_type,
-          original_name: name,
-        },
-      ],
-    });
-    if (saved.code !== 0)
-      throw new Error(
-        saved.msg || "Reference could not be saved to the workspace.",
-      );
-    const item = savedItem.parse(saved.data);
-    return { id: item.id, url: item.gcs_url[0] };
+    return saveUploadedReference(
+      client,
+      upload.data,
+      kind,
+      blob.size,
+      name,
+      name,
+    );
   });
+}
+
+export async function saveUploadedReference(
+  client: SoldyAPIClient,
+  receipt: unknown,
+  kind: MediaKind,
+  size: number,
+  name: string,
+  idempotencyKey: string,
+) {
+  const file = uploadedFile.parse(receipt);
+  if (file.type !== kind || file.filesize !== size)
+    throw new Error("Uploaded reference does not match its input slot.");
+  const saved = await client.post("/public/material-library/upload", {
+    workspace_id: await client.getDefaultWorkspaceId(),
+    gcs_url: [file.url],
+    media_type: kind,
+    material_category: "unknown",
+    material_role: "user",
+    upload_origin: "quick_generation",
+    idempotency_key: idempotencyKey,
+    description_info: { name, upload_source: "quick_generation" },
+    material_info: [
+      {
+        url: file.url,
+        filesize: file.filesize,
+        mime_type: file.mime_type,
+        original_name: name,
+      },
+    ],
+  });
+  if (saved.code !== 0)
+    throw new Error(
+      saved.msg || "Reference could not be saved to the workspace.",
+    );
+  const item = savedItem.parse(saved.data);
+  return { id: item.id, url: item.gcs_url[0] };
 }
 
 interface Selection {

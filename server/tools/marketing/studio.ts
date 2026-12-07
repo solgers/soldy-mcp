@@ -28,6 +28,7 @@ export function registerMarketingStudio(
         text: readHtml(),
         _meta: {
           ui: {
+            domain: new URL(webUrl).origin,
             prefersBorder: true,
             csp: {
               resourceDomains: mediaOrigins,
@@ -65,11 +66,12 @@ export function registerMarketingStudio(
       inputSchema: {
         marketing_template_id: z.string().min(1).max(160),
         ...marketingInputs,
+        // Earlier cards send this flag when switching presets.
         inherit_hook: z
           .boolean()
           .optional()
           .describe(
-            "Set when switching ad templates with an existing Hook. Retain it if the chosen template supports it; otherwise open the panel without it and report removed_hook. Omit for an explicitly requested Template and Hook pairing.",
+            "Legacy flag. A selected Hook is always retained when editing a template.",
           ),
         duration_policy: marketingDurationPolicy
           .optional()
@@ -97,12 +99,11 @@ export function registerMarketingStudio(
         throw new Error(
           "Selected published Marketing template is unavailable. Refresh the catalog.",
         );
-      const removedHook =
-        input.inherit_hook && input.hook && !acceptsHook(preset, input.hook.id)
-          ? { id: input.hook.id, name: input.hook.name }
-          : undefined;
-      const hook = removedHook ? undefined : input.hook;
-      const range = selectedDurationRange(preset, hook?.id);
+      const hook = input.hook;
+      const hookMismatch = Boolean(hook && !acceptsHook(preset, hook.id));
+      const range = hookMismatch
+        ? (preset.duration_range_with_hook ?? preset.duration_range)
+        : selectedDurationRange(preset, hook?.id);
       const defaults = preset.defaults;
       const requested = input.settings?.model;
       const presetModel = MARKETING_MODELS.find(
@@ -166,15 +167,23 @@ export function registerMarketingStudio(
         throw new Error(
           `The requested duration of ${durationAdjustment.requested_seconds} seconds is outside the ${minDuration}–${maxDuration} seconds supported by ${preset.name} with the current selection. Choose another template or change the requested duration.`,
         );
+      // Recipe prompts can mention the recipe images by filename. Keep that text
+      // with its original assets when opening a fresh sample.
+      const useRecipePrompt =
+        input.products === undefined &&
+        input.presenters === undefined &&
+        !input.user_request;
       const configuration = {
         marketing_template_id: preset.marketing_template_id,
         module: preset.module,
         template_name: preset.name,
-        products: input.products,
-        presenters: input.presenters,
+        products: input.products ?? preset.example?.products ?? [],
+        presenters: input.presenters ?? preset.example?.presenters ?? [],
         ...(hook ? { hook } : {}),
         user_request: input.user_request,
-        shot_plan: input.shot_plan,
+        shot_plan:
+          input.shot_plan ??
+          (useRecipePrompt ? (preset.example?.shot_plan ?? "") : ""),
         settings: {
           model: model.value,
           ratio:
@@ -188,15 +197,15 @@ export function registerMarketingStudio(
           view_id: randomUUID(),
           mode: "marketing",
           can_upload: client.acceptsMaterialUpload,
-          can_browse_materials: client.acceptsMaterialLibrary,
-          can_generate: client.acceptsMarketingSubmission,
+          can_browse_materials: true,
+          can_generate: true,
           configuration,
-          removed_hook: removedHook,
+          hook_preset_mismatch: hookMismatch,
           duration_policy: input.duration_policy,
           duration_adjustment: durationAdjustment,
           requires_avatar: preset.requires_avatar,
           hook_capable: preset.hook_capable,
-          can_browse_hooks: client.acceptsMarketingSubmission,
+          can_browse_hooks: true,
           duration_range_without_hook: preset.duration_range,
           preview_url: preset.preview_url,
           poster_url: preset.poster_url,
@@ -212,7 +221,7 @@ export function registerMarketingStudio(
             type: "text",
             text: JSON.stringify({
               configuration,
-              removed_hook: removedHook,
+              hook_preset_mismatch: hookMismatch,
               duration_adjustment: durationAdjustment,
               requires_avatar: preset.requires_avatar,
               preview: preset.preview_url,

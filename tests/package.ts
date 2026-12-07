@@ -46,6 +46,24 @@ try {
       },
     }),
   );
+  for (const file of [
+    "SKILL.md",
+    "references/marketing.md",
+    "references/recast.md",
+    "references/hooks.md",
+  ]) {
+    const result = await client.callTool({
+      name: "load_skill",
+      arguments: file === "SKILL.md" ? {} : { file },
+    });
+    assert.ok(!result.isError, file);
+    assert.deepEqual(result.content, [
+      {
+        type: "text",
+        text: readFileSync(join(root, "skills/soldy", file), "utf8"),
+      },
+    ]);
+  }
   const { resources } = await client.listResources();
   for (const name of [
     "recast-showcases",

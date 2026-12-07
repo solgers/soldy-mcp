@@ -6,12 +6,12 @@
       <div class="dialog-toolbar" id="material-tabs">
         <button type="button" class="tab" data-source="uploads" aria-pressed="true">Uploads</button>
         <button type="button" class="tab" data-source="generations" aria-pressed="false">Generations</button>
-        <input type="search" id="material-search" placeholder="Search media…" aria-label="Search media">
+        <input type="search" id="material-search" placeholder="Search…" aria-label="Search media">
       </div>
       <button type="button" class="icon-button" id="material-close" aria-label="Close media picker">×</button>
     </header>
     <div class="dialog-scroll"><div class="media-grid" id="material-grid"></div><div class="media-detail" id="material-detail" hidden></div><p class="dialog-message" id="material-message" role="status" aria-live="polite"></p><button type="button" class="more-materials" id="material-more" hidden>Load more</button></div>
-    <div class="dialog-footer" id="material-link"><input type="url" id="material-url" placeholder="Or paste an image link" aria-label="Image URL"><button type="button" id="material-use-link">Use link</button></div>
+    {{linkFooter}}
     <div class="dialog-footer" id="material-confirm" hidden><span class="selection-count">Selected 1 / 1</span><button type="button" class="use-material" id="material-use">Use this image</button></div>
     <input type="file" id="material-file" accept="image/jpeg,image/png,image/webp" hidden>
   </div>

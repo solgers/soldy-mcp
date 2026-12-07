@@ -33,6 +33,7 @@ function registerShowcaseResource(server: McpServer, studioUrl: string): void {
               redirect_domains: [new URL(studioUrl).origin, ...mediaOrigins],
             },
             ui: {
+              domain: new URL(studioUrl).origin,
               prefersBorder: true,
               csp: {
                 resourceDomains: mediaOrigins,
@@ -64,7 +65,11 @@ export function registerRecastGallery(
         page: z.number().int().positive(),
         catalog_type: z.enum(["explore", "trending"]),
       },
-      annotations: { readOnlyHint: true },
+      annotations: {
+        readOnlyHint: true,
+        openWorldHint: false,
+        destructiveHint: false,
+      },
       _meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
     },
     async ({ page, catalog_type }) => ({
@@ -127,7 +132,7 @@ export function registerRecastGallery(
           catalog_type,
           studioUrl,
           can_upload: client.acceptsMaterialUpload,
-          can_browse_materials: client.acceptsMaterialLibrary,
+          can_browse_materials: true,
           can_generate: true,
         },
       };

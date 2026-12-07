@@ -83,7 +83,10 @@ const StudioUI = (() => {
     const confirm = byId("material-confirm"),
       use = byId("material-use"),
       selectionCount = confirm.querySelector(".selection-count");
-    let context,
+    const linkFooter = byId("material-link");
+    const gridSelection = !linkFooter;
+    let nextCursor,
+      context,
       selected,
       previewingCurrent = false,
       session = 0,
@@ -112,9 +115,10 @@ const StudioUI = (() => {
       tabs.hidden = true;
       more.hidden = true;
       back.hidden = false;
-      byId("material-link").hidden = true;
+      if (linkFooter) linkFooter.hidden = true;
       confirm.hidden = false;
       selectionCount.hidden = current;
+      use.disabled = false;
       use.textContent = current ? "Change media" : "Use this image";
       message.textContent = "";
       const img = new Image();
@@ -127,21 +131,37 @@ const StudioUI = (() => {
       detail.replaceChildren(img, el("p", "", asset.name || "Reference image"));
       use.focus();
     }
+    function updateGridSelection() {
+      selectionCount.hidden = false;
+      selectionCount.textContent = selected ? "1 / 1" : "0 / 1";
+      use.textContent = "Confirm";
+      use.disabled = !selected || busy;
+      for (const item of grid.querySelectorAll("button[data-url]")) {
+        item.setAttribute(
+          "aria-pressed",
+          String(item.dataset.url === selected?.url),
+        );
+      }
+    }
     function draw() {
       byId("material-dialog-title").textContent = "Choose " + context.label;
       detail.hidden = true;
       grid.hidden = false;
       tabs.hidden = false;
       back.hidden = true;
-      byId("material-link").hidden = false;
-      confirm.hidden = true;
+      if (linkFooter) linkFooter.hidden = false;
+      confirm.hidden = !gridSelection;
+      previewingCurrent = false;
       more.hidden = !hasMore;
       grid.replaceChildren();
       if (source === "uploads" && getCapabilities().can_upload) {
         const card = el("div", "media-option upload-option"),
           upload = button("", "", () => file.click());
         const thumb = el("span", "thumbnail");
-        thumb.append(el("span", "plus", "+"), el("span", "", "Upload image"));
+        thumb.append(
+          el("span", "plus", "+"),
+          el("span", "", gridSelection ? "Upload media" : "Upload image"),
+        );
         upload.append(thumb);
         upload.disabled = busy;
         card.append(upload);
@@ -149,22 +169,38 @@ const StudioUI = (() => {
       }
       for (const a of unique(items)) {
         const card = el("div", "media-option"),
-          select = button("", "", () => setDetail(a));
-        select.setAttribute("aria-label", "Preview " + (a.name || "Media"));
-        select.append(image(a), el("div", "name", a.name || "Untitled asset"));
+          select = button("", "", () => {
+            if (!gridSelection) return setDetail(a);
+            selected = selected?.url === a.url ? null : a;
+            updateGridSelection();
+          });
+        select.setAttribute(
+          "aria-label",
+          (gridSelection ? "Select " : "Preview ") + (a.name || "Media"),
+        );
+        select.dataset.url = a.url;
+        select.title = a.name || "Media";
+        select.append(image(a));
+        if (!gridSelection)
+          select.append(el("div", "name", a.name || "Untitled asset"));
         card.append(select);
         grid.append(card);
       }
+      if (gridSelection) updateGridSelection();
       if (!items.length && !busy)
         message.textContent =
           source === "uploads"
-            ? "Upload an image or paste an image link to get started."
+            ? gridSelection
+              ? getCapabilities().can_upload
+                ? ""
+                : "No images available."
+              : "Upload an image or paste an image link to get started."
             : "No matching images. Load more or switch to Uploads.";
     }
     async function load(append = false) {
       const current = ++session;
       const search = byId("material-search").value.trim();
-      selected = null;
+      if (!append) nextCursor = undefined;
       more.hidden = true;
       message.textContent = "";
       busy = true;
@@ -180,6 +216,7 @@ const StudioUI = (() => {
           source,
           search,
           page,
+          ...(append && nextCursor ? { cursor: nextCursor } : {}),
         });
         if (current !== session || !dialog.open) return;
         items = append
@@ -187,6 +224,7 @@ const StudioUI = (() => {
           : [...(source === "uploads" ? currentItems() : []), ...value.items];
         busy = false;
         hasMore = Boolean(value.has_more);
+        nextCursor = value.next_cursor;
         draw();
         if (source === "generations" && search && hasMore)
           message.textContent =
@@ -243,6 +281,7 @@ const StudioUI = (() => {
     });
     back.onclick = () => {
       message.textContent = "";
+      selected = null;
       if (getCapabilities().can_browse_materials) {
         page = 1;
         load();
@@ -277,20 +316,22 @@ const StudioUI = (() => {
       if (previewingCurrent) back.click();
       else if (selected) select(selected);
     };
-    byId("material-use-link").onclick = () => {
-      const input = byId("material-url"),
-        url = input.value.trim();
-      if (!safe(url)) {
-        input.setCustomValidity("Enter a valid HTTPS Image URL");
-        input.reportValidity();
-        return;
-      }
-      setDetail({
-        name: new URL(url).pathname.split("/").pop() || "Reference image",
-        url,
-      });
-    };
-    byId("material-url").oninput = (e) => e.target.setCustomValidity("");
+    if (linkFooter)
+      byId("material-use-link").onclick = () => {
+        const input = byId("material-url"),
+          url = input.value.trim();
+        if (!safe(url)) {
+          input.setCustomValidity("Enter a valid HTTPS Image URL");
+          input.reportValidity();
+          return;
+        }
+        setDetail({
+          name: new URL(url).pathname.split("/").pop() || "Reference image",
+          url,
+        });
+      };
+    if (linkFooter)
+      byId("material-url").oninput = (e) => e.target.setCustomValidity("");
     file.onchange = async () => {
       const f = file.files[0];
       file.value = "";
@@ -323,7 +364,12 @@ const StudioUI = (() => {
           throw Error("No usable media URL was returned");
         busy = false;
         local.push(value.material);
-        setDetail(value.material);
+        if (gridSelection) {
+          selected = null;
+          page = 1;
+          if (getCapabilities().can_browse_materials) await load();
+          else showCurrent();
+        } else setDetail(value.material);
       } catch (error) {
         if (current === session && dialog.open) {
           busy = false;
@@ -335,8 +381,11 @@ const StudioUI = (() => {
     return {
       open(options) {
         context = options;
-        byId("material-url").value = "";
-        byId("material-url").setCustomValidity("");
+        selected = null;
+        if (linkFooter) {
+          byId("material-url").value = "";
+          byId("material-url").setCustomValidity("");
+        }
         byId("material-search").value = "";
         tabs.querySelector('[data-source="generations"]').hidden =
           !getCapabilities().can_browse_materials;
@@ -401,19 +450,31 @@ const StudioUI = (() => {
     let revision = 0,
       quote,
       timer,
-      expiry,
       locked = false,
       disposed = false,
       balanceBlocked = false,
       openedBilling = false,
       submittedConfig = initialTask ? JSON.stringify(read()) : undefined;
-    function setAction(label, busy = false) {
-      action.textContent = label;
-      action.setAttribute("aria-busy", String(busy));
+    function setAction(credits, state = "idle") {
+      const amount =
+        Number.isFinite(credits) && credits > 0 ? String(credits) : "";
+      action.querySelector(".generate-cost").textContent = amount;
+      action.dataset.state = state;
+      action.setAttribute(
+        "aria-label",
+        state === "retry"
+          ? "Retry estimate"
+          : amount
+            ? `${amount} credits, Generate`
+            : "Generate",
+      );
+      action.setAttribute("aria-busy", String(state === "busy"));
     }
     const lockedControls = new Set();
     const setLocked = (value) => {
       locked = value;
+      for (const editor of form.querySelectorAll("[data-lock-on-submit]"))
+        editor.inert = value;
       if (value) {
         form.querySelectorAll("input,textarea,select,button").forEach((n) => {
           if (n !== action && !n.disabled) {
@@ -438,10 +499,10 @@ const StudioUI = (() => {
     function submitted(task, openResult) {
       quote = null;
       clearTimeout(timer);
-      clearTimeout(expiry);
+
       setLocked(false);
       submittedConfig = JSON.stringify(read());
-      setAction("Generate");
+      setAction();
       action.disabled = true;
       note.textContent = "";
       const receipt = `Submitted · ${task.task_id}`;
@@ -456,15 +517,10 @@ const StudioUI = (() => {
           });
       }
     }
-    function priceLabel(credits) {
-      return Number.isFinite(credits)
-        ? `Generate · ${credits} ${tools.creditLabel || "credits"}`
-        : "Generate";
-    }
     function blockBalance(value, credits = value.credits) {
       balanceBlocked = true;
       quote = null;
-      setAction(priceLabel(credits));
+      setAction(credits);
       action.disabled = true;
       showCreditNotice(note, value);
     }
@@ -511,18 +567,23 @@ const StudioUI = (() => {
         target.textContent = message + " Contact your organization owner.";
       }
     }
+    // A message explains an error; true silently blocks an incomplete form.
+    function validationMessage(issue) {
+      return typeof issue === "string" ? issue : "";
+    }
     async function calculate(current) {
       if (disposed || locked || current !== revision) return;
       const missing = validate();
       if (missing || !canGenerate()) {
         action.disabled = true;
-        setAction("Generate");
-        note.textContent =
-          missing || "Generation is unavailable on this connection";
+        setAction();
+        note.textContent = missing
+          ? validationMessage(missing)
+          : "Generation is unavailable on this connection";
         return;
       }
       action.disabled = true;
-      setAction("Calculating credits…");
+      setAction(null, "loading");
       note.textContent = "";
       try {
         const value = await callTool(tools.quote, tools.quoteArgs(read()));
@@ -546,19 +607,13 @@ const StudioUI = (() => {
           Number.isFinite(value.credits)
         ) {
           quote = null;
-          setAction(
-            `Generate · ${value.credits} ${tools.creditLabel || "credits"}`,
-          );
+          setAction(value.credits);
           action.disabled = true;
           note.textContent = value.missing_input;
           await context({ estimate: value });
           return;
         }
-        if (
-          !value.quote_id ||
-          !Number.isFinite(value.credits) ||
-          value.credits < 0
-        )
+        if (!Number.isFinite(value.credits) || value.credits < 0)
           throw Error("No valid estimate was returned");
         if (!Number.isFinite(value.available_credits))
           throw Error(
@@ -569,19 +624,14 @@ const StudioUI = (() => {
           return;
         }
         quote = value;
-        setAction(
-          `Generate · ${value.credits} ${tools.creditLabel || "credits"}`,
-        );
+        setAction(value.credits);
         action.disabled = false;
         note.textContent = "";
         await context({ quote: value });
         if (current !== revision || disposed) return;
-        const remaining = Date.parse(value.expires_at) - Date.now();
-        if (Number.isFinite(remaining))
-          expiry = setTimeout(refresh, Math.max(1000, remaining));
       } catch (error) {
         if (current === revision && !disposed) {
-          setAction("Retry estimate");
+          setAction(null, "retry");
           action.disabled = false;
           note.textContent = error.message;
         }
@@ -601,14 +651,12 @@ const StudioUI = (() => {
       balanceBlocked = false;
       quote = null;
       clearTimeout(timer);
-      clearTimeout(expiry);
+
       const current = ++revision;
       action.disabled = true;
       const missing = validate();
-      setAction(
-        missing || !canGenerate() ? "Generate" : "Calculating credits…",
-      );
-      note.textContent = missing || "";
+      setAction(null, missing || !canGenerate() ? "idle" : "loading");
+      note.textContent = validationMessage(missing);
       timer = setTimeout(() => {
         context({});
         calculate(current);
@@ -625,27 +673,23 @@ const StudioUI = (() => {
         refresh();
         return;
       }
-      if (Date.parse(quote.expires_at) <= Date.now()) {
-        refresh();
-        return;
-      }
       const accepted = quote;
-      clearTimeout(expiry);
+      const config = read();
+      const args = tools.submitArgs
+        ? tools.submitArgs(config)
+        : tools.quoteArgs(config);
       clearTimeout(timer);
       revision++;
       setLocked(true);
       action.disabled = true;
-      setAction("Submitting…", true);
+      setAction(accepted.credits, "busy");
       status.textContent = "";
       await context({
         quote: accepted,
-        submission: { quote_id: accepted.quote_id, status: "submitting" },
+        submission: { request_id: args.request_id, status: "submitting" },
       });
       try {
-        const task = await callTool(tools.submit, {
-          quote_id: accepted.quote_id,
-          approved_credits: accepted.credits,
-        });
+        const task = await callTool(tools.submit, args);
         if (disposed) return;
         if (
           task.status === "insufficient_credits" &&
@@ -655,29 +699,33 @@ const StudioUI = (() => {
           blockBalance(task, task.credits ?? accepted.credits);
           await context({
             submission: {
-              quote_id: accepted.quote_id,
+              request_id: args.request_id,
               status: task.status,
               submitted: false,
             },
           });
           return;
         }
-        if (task.status === "price_changed") {
+        if (task.status === "permission_denied" && task.submitted === false) {
           setLocked(false);
-          status.textContent =
-            "The price changed. Confirm the updated estimate.";
-          refresh();
+          quote = null;
+          setAction();
+          status.textContent = task.message;
+          await context({
+            submission: { status: task.status, submitted: false },
+          });
           return;
         }
-        if (!task.task_id) throw Error("No task was returned ID");
+        if (!task.task_id) throw Error("No task ID was returned");
         submitted(task, true);
-      } catch (error) {
+      } catch {
         if (disposed) return;
-        status.textContent = `Could not confirm submission. Check your Soldy task history before trying again. ${error.message}`;
-        setAction("Generate");
+        status.textContent =
+          "Could not confirm submission. Check your Soldy task history before trying again.";
+        setAction();
         action.disabled = true;
         await context({
-          submission: { quote_id: accepted.quote_id, status: "unknown" },
+          submission: { request_id: args.request_id, status: "unknown" },
         });
       }
     };
@@ -693,7 +741,6 @@ const StudioUI = (() => {
         window.removeEventListener("focus", recheckBalance);
         document.removeEventListener("visibilitychange", recheckBalance);
         clearTimeout(timer);
-        clearTimeout(expiry);
       },
       get locked() {
         return locked;
@@ -1089,4 +1136,107 @@ function createTemplateBrowser({
       void load();
   });
   return { start, pause, fillViewport };
+}
+
+function createMaterialMentionPicker(
+  prompt,
+  list,
+  triggerAtCaret,
+  emptyMessage,
+) {
+  let options = [];
+  let active = 0;
+
+  function close() {
+    list.hidden = true;
+    prompt.removeAttribute("aria-activedescendant");
+  }
+
+  function highlight(index) {
+    active = index;
+    for (const [i, row] of Array.from(list.children).entries())
+      row.setAttribute("aria-selected", String(i === index));
+    const selected = list.children[index];
+    prompt.setAttribute("aria-activedescendant", selected.id);
+  }
+
+  function use(image) {
+    const current = triggerAtCaret();
+    if (current) current.insert(image);
+    close();
+  }
+
+  function render() {
+    const trigger = triggerAtCaret();
+    if (!trigger) return close();
+    const normalize = (value) => value.toLowerCase().replace(/\s/g, "");
+    const query = normalize(trigger.query);
+    options = trigger.options.filter(
+      (image) =>
+        normalize(image.reference_key).includes(query) ||
+        normalize(image.name || "").includes(query),
+    );
+    if (!options.length) {
+      list.replaceChildren(
+        StudioUI.el(
+          "div",
+          "mention-empty",
+          trigger.options.length ? "No matching media" : emptyMessage,
+        ),
+      );
+      prompt.removeAttribute("aria-activedescendant");
+      list.hidden = false;
+      return;
+    }
+    list.replaceChildren(
+      ...options.map((image, index) => {
+        const row = StudioUI.el("div", "mention-option");
+        row.id = `${list.id}-${index}`;
+        row.setAttribute("role", "option");
+        const thumbnail = StudioUI.image(image);
+        thumbnail.setAttribute("aria-hidden", "true");
+        row.append(
+          thumbnail,
+          StudioUI.el("span", "", `@${image.reference_key}`),
+          StudioUI.el(
+            "span",
+            "mention-option-name",
+            image.name === image.reference_key ? "" : image.name,
+          ),
+        );
+        row.addEventListener("mousedown", (event) => event.preventDefault());
+        row.onclick = () => use(image);
+        return row;
+      }),
+    );
+    list.hidden = false;
+    highlight(0);
+  }
+
+  prompt.addEventListener("input", (event) => {
+    if (event.isComposing) close();
+    else render();
+  });
+  prompt.addEventListener("compositionend", render);
+  prompt.addEventListener("click", render);
+  prompt.addEventListener("blur", close);
+  prompt.addEventListener("keydown", (event) => {
+    if (list.hidden || event.isComposing) return;
+    if (options.length && ["ArrowDown", "ArrowUp"].includes(event.key)) {
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      highlight((active + step + options.length) % options.length);
+      list.children[active].scrollIntoView({ block: "nearest" });
+    } else if (options.length && event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      use(options[active]);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      close();
+    }
+  });
+  return { close };
 }

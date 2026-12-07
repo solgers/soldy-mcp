@@ -20,6 +20,16 @@ interface RequestOptions {
   idempotencyKey?: string;
 }
 
+export class SoldyHttpError extends Error {
+  constructor(
+    method: string,
+    path: string,
+    readonly status: number,
+  ) {
+    super(`API ${method} ${path}: HTTP ${status}`);
+  }
+}
+
 export interface ApiResponse<T = unknown> {
   code: number;
   msg: string;
@@ -271,7 +281,7 @@ export class SoldyAPIClient {
       await this.handleUnauthorized();
     }
     if (!res.ok) {
-      throw new Error(`API ${method} ${path}: HTTP ${res.status}`);
+      throw new SoldyHttpError(method, path, res.status);
     }
 
     return (await res.json()) as ApiResponse<T>;
@@ -429,20 +439,11 @@ export class SoldyAPIClient {
     );
   }
 
-  get acceptsMaterialLibrary(): boolean {
-    return !this.authOptions.authorizedWorkspace;
-  }
-
-  get acceptsMarketingSubmission(): boolean {
-    return !this.authOptions.authorizedWorkspace;
-  }
-
   get acceptsMaterialUpload(): boolean {
-    // Workspace-bound OAuth grants do not expose the general material endpoint.
+    // Both Studio connections can stage a selected file without a project ID.
     return (
-      !this.authOptions.authorizedWorkspace &&
-      !this.authOptions.requireWorkspaceSelection &&
-      !this.authOptions.bearer
+      Boolean(this.authorizedWorkspaceId) ||
+      (!this.authOptions.requireWorkspaceSelection && !this.authOptions.bearer)
     );
   }
 

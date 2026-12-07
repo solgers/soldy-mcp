@@ -15,10 +15,14 @@ function escapeHtml(value: string): string {
 export function renderShowcaseGallery(studioUrl: string): string {
   return renderView(readView("recast/gallery.html.tmpl"), {
     styles: `${readView("recast/gallery.css")}\n${readView("shared/studio.css")}\n${readView("shared/download.css")}`,
-    materialDialog: readView("shared/material-dialog.html.tmpl"),
+    materialDialog: renderView(readView("shared/material-dialog.html.tmpl"), {
+      linkFooter: readView("recast/material-link.html.tmpl"),
+    }),
     sharedScript: `${renderDownloadScript()}\n${readView("shared/studio.js")}`,
     script: readView("recast/gallery.js"),
-    editor: readView("recast/studio.html.tmpl"),
+    editor: renderView(readView("recast/studio.html.tmpl"), {
+      generateButton: readView("shared/generate-button.html.tmpl"),
+    }),
     editorScript: readView("recast/studio.js"),
     studioUrl: escapeHtml(studioUrl),
   });
