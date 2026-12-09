@@ -3,6 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { type HookTemplateRow, summarizeHook } from "./hooks.js";
 import { marketingInputs } from "./inputs.js";
+import { MARKETING_STUDIO_URI } from "./view.js";
 
 const HOOKS_PER_PAGE = 10;
 // Matches the website Hooks Studio taxonomy and public API category filter.
@@ -26,7 +27,7 @@ export function registerHookPresets(
   >,
   webUrl: string,
 ) {
-  const uri = "ui://soldy/marketing-studio.html";
+  const uri = MARKETING_STUDIO_URI;
   server.registerTool(
     "open_hook_presets",
     {

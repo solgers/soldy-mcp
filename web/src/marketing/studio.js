@@ -219,11 +219,11 @@
       status.textContent = "Could not open the link. Try again.";
     }
   }
-  async function navigate(name, args) {
+  async function navigate(name, args, prepared) {
     const from = output.view_id;
     const entry = entryViewId;
     trace("click:" + name);
-    const next = await tool(name, args);
+    const next = prepared || (await tool(name, args));
     trace("result:" + name, next);
     // A new host request can supersede a click while its tool is running.
     if (output.view_id !== from && output.view_id !== next.view_id) return;

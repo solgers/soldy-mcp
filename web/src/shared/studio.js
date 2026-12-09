@@ -1030,7 +1030,7 @@ function createTemplateBrowser({
         ? StudioUI.el("div", "template-samples")
         : container;
       if (examples) container.append(samples);
-      for (const item of items) {
+      for (const [index, item] of items.entries()) {
         const { id, name, label, poster, preview } = describe(item);
         if (seen.has(id)) continue;
         seen.add(id);
@@ -1038,7 +1038,10 @@ function createTemplateBrowser({
           select(item, tile),
         );
         tile.dataset.templateId = id;
-        tile.setAttribute("aria-label", `Use ${name}`);
+        tile.setAttribute(
+          "aria-label",
+          examples ? `Use ${name} sample ${index + 1}` : `Use ${name}`,
+        );
         if (StudioUI.safe(poster)) {
           const img = document.createElement("img");
           img.alt = "";

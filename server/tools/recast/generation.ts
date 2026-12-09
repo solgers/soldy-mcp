@@ -515,7 +515,7 @@ export function registerRecastGeneration(
     "open_recast_result",
     {
       description:
-        "Open the Recast result card for preview or download. The card updates its own progress. For a text status request use get_studio_generation_status.",
+        "Open the Recast result card for progress, preview or download. The card updates its own progress. For an explicit text-only request use get_studio_generation_status.",
       inputSchema: { task_id: id },
       annotations: {
         readOnlyHint: true,

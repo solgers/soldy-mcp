@@ -4,6 +4,8 @@ import {
   renderView,
 } from "../../ui/resources.js";
 
+export const MARKETING_STUDIO_URI = "ui://soldy/marketing-studio.html";
+
 export function renderMarketingStudio(traceNavigation = false): string {
   return renderView(readView("marketing/studio.html.tmpl"), {
     generateButton: readView("shared/generate-button.html.tmpl"),

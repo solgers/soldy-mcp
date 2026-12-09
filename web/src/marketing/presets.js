@@ -3,6 +3,7 @@
 function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
   const byId = (id) => document.getElementById(id),
     grid = byId("preset-grid");
+  let drafts = new Map();
   let current,
     busy = false;
   async function perform(action) {
@@ -42,14 +43,31 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
         throw Error(
           `You requested ${requiredDuration} s; ${preset.name} supports ${minSeconds}–${maxSeconds} s. Choose another template or change the duration in chat.`,
         );
-      await navigate("open_marketing_studio", {
-        ...current.configuration,
-        marketing_template_id: preset.marketing_template_id,
-        duration_policy: durationPolicy,
-      });
+      const ready = drafts.get(preset.marketing_template_id);
+      if (ready?.error) throw Error(ready.error);
+      await navigate(
+        "open_marketing_studio",
+        {
+          ...current.configuration,
+          marketing_template_id: preset.marketing_template_id,
+          duration_policy: durationPolicy,
+        },
+        ready,
+      );
     });
   }
+  function remember(data) {
+    for (const [id, draft] of Object.entries(data.drafts || {})) {
+      if (draft)
+        drafts.set(id, {
+          ...draft,
+          models: data.models,
+          available_presenters: current.configuration.available_presenters,
+        });
+    }
+  }
   let catalog;
+  const pages = new Map();
   const browser = createTemplateBrowser({
     section: byId("presets"),
     grid,
@@ -76,6 +94,32 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
     async fetchPage(tab, page) {
       if (!canCall())
         throw Error("Use “View more” to browse the full catalog.");
+      if (current.drafts) {
+        const source = current;
+        const key = `${tab}/${page}`;
+        if (!pages.has(key))
+          pages.set(
+            key,
+            tool("get_marketing_templates", {
+              picker_page: {
+                ...current.configuration,
+                duration_policy: current.duration_policy,
+                category: tab,
+                page,
+              },
+            }),
+          );
+        const request = pages.get(key);
+        let data;
+        try {
+          data = await request;
+        } catch (error) {
+          if (pages.get(key) === request) pages.delete(key);
+          throw error;
+        }
+        if (current === source) remember(data);
+        return { items: data.templates, page, more: data.has_next };
+      }
       catalog ??= tool("get_marketing_templates", {});
       const request = catalog;
       let response;
@@ -104,6 +148,10 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
   function render(next) {
     catalog = undefined;
     current = next;
+    drafts = new Map();
+    pages.clear();
+    pages.set(`all/${next.page}`, Promise.resolve(next));
+    remember(next);
     browser.start("all", {
       items: next.templates,
       page: next.page,

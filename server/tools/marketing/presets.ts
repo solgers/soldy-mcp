@@ -1,8 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import type { SoldyAPIClient } from "../../api/client.js";
+import { marketingDraft } from "./draft.js";
+import type { marketingPickerPage } from "./inputs.js";
 import { marketingDurationPolicy, marketingInputs } from "./inputs.js";
+import { readMarketingModels } from "./models.js";
 import type { PlannedTemplate } from "./register.js";
+import { MARKETING_STUDIO_URI } from "./view.js";
 
 export function groupMarketingTemplates(items: PlannedTemplate[]) {
   const groups = new Map<string, PlannedTemplate[]>();
@@ -17,12 +22,67 @@ export function groupMarketingTemplates(items: PlannedTemplate[]) {
   }));
 }
 
+type PreparedDraft =
+  | Omit<ReturnType<typeof marketingDraft>, "models" | "available_presenters">
+  | { error: string }
+  | null;
+
+type Catalog = () => Promise<{ items: PlannedTemplate[] } | { error: string }>;
+
+export async function marketingPickerData(
+  client: SoldyAPIClient,
+  catalog: Catalog,
+  input: z.infer<typeof marketingPickerPage>,
+) {
+  // The gallery stays browsable if the model catalog is temporarily unavailable.
+  // In that case a selection retries via the ordinary open tool.
+  const [response, models] = await Promise.all([
+    catalog(),
+    readMarketingModels(client).catch(() => null),
+  ]);
+  if ("error" in response) throw Error(response.error);
+  const groups = groupMarketingTemplates(response.items).filter(
+    (group) =>
+      input.category === "all" ||
+      group.category?.toLowerCase() === input.category,
+  );
+  const templates = groups.slice((input.page - 1) * 3, input.page * 3);
+  const drafts = templates.flatMap((group) =>
+    group.showcases.map((item): [string, PreparedDraft] => {
+      if (!models) return [item.marketing_template_id, null];
+      try {
+        const {
+          models: _models,
+          available_presenters: _presenters,
+          ...draft
+        } = marketingDraft(item, input, models, client.acceptsMaterialUpload);
+        return [item.marketing_template_id, draft];
+      } catch (error) {
+        return [
+          item.marketing_template_id,
+          {
+            error:
+              error instanceof Error ? error.message : "Template unavailable.",
+          },
+        ];
+      }
+    }),
+  );
+  return {
+    templates,
+    has_next: input.page * 3 < groups.length,
+    drafts: Object.fromEntries(drafts),
+    models,
+  };
+}
+
 export function registerMarketingPresets(
   server: McpServer,
-  catalog: () => Promise<{ items: PlannedTemplate[] } | { error: string }>,
+  client: SoldyAPIClient,
+  catalog: Catalog,
   webUrl: string,
 ) {
-  const uri = "ui://soldy/marketing-studio.html";
+  const uri = MARKETING_STUDIO_URI;
   server.registerTool(
     "open_marketing_presets",
     {
@@ -58,22 +118,23 @@ export function registerMarketingPresets(
       duration_policy,
       ...configuration
     }) => {
-      const response = await catalog();
-      if ("error" in response) throw Error(response.error);
-      const groups = groupMarketingTemplates(response.items);
-      const templates = groups.slice((page - 1) * 3, page * 3);
-      const has_next = page * 3 < groups.length;
+      const data = await marketingPickerData(client, catalog, {
+        ...configuration,
+        category: "all",
+        page,
+        duration_policy,
+      });
+      const { templates, has_next } = data;
       const studio_url = new URL("/app/video-ads", webUrl).href;
       return {
         structuredContent: {
           view_id: randomUUID(),
           mode: "marketing-presets",
-          templates,
+          ...data,
           configuration,
           selected_template_id,
           duration_policy,
           page,
-          has_next,
           studio_url,
         },
         content: [

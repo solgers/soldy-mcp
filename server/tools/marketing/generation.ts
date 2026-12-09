@@ -196,7 +196,7 @@ export function registerMarketingGeneration(
     {
       title: "Ad generation status",
       description:
-        "Read a Marketing Studio ad task by task_id, including status, input snapshot, credits, result media and share URL. Open this result card for preview or download. For a text status request use get_studio_generation_status.",
+        "Read a Marketing Studio ad task by task_id, including status, input snapshot, credits, result media and share URL. Open this result card for progress, preview or download. For an explicit text-only request use get_studio_generation_status.",
       inputSchema: { task_id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/) },
       annotations: {
         readOnlyHint: true,

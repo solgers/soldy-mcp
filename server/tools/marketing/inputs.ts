@@ -63,3 +63,12 @@ export const marketingInputs = {
       "Only explicit user overrides or settings from an existing draft. Omit unspecified fields to inherit the selected template model, ratio, resolution and duration.",
     ),
 };
+
+export const marketingDraftInputs = z.object({
+  ...marketingInputs,
+  duration_policy: marketingDurationPolicy.optional(),
+});
+export const marketingPickerPage = marketingDraftInputs.extend({
+  page: z.number().int().min(1),
+  category: z.enum(["all", "ugc", "commercial"]).default("all"),
+});

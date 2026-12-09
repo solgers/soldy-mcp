@@ -13,7 +13,7 @@ export function registerStudioStatus(
     "get_studio_generation_status",
     {
       description:
-        "Read one Marketing or Recast task for a text update. Returns its current state and available outputs without opening a card, waiting or submitting a task.",
+        "Read one Marketing or Recast task for an explicit text-only update or when result cards are unavailable. Returns its current state and available outputs without opening a card, waiting or submitting a task.",
       annotations: {
         readOnlyHint: true,
         openWorldHint: false,

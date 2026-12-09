@@ -21,7 +21,8 @@ import {
   selectedDurationRange,
   summarizeHook,
 } from "./hooks.js";
-import { registerMarketingPresets } from "./presets.js";
+import { marketingPickerPage } from "./inputs.js";
+import { marketingPickerData, registerMarketingPresets } from "./presets.js";
 import { registerMarketingStudio } from "./studio.js";
 
 // ---------------------------------------------------------------------------
@@ -277,7 +278,11 @@ export function registerMarketingTools(
       title: "Marketing templates",
       description:
         "Read published Marketing Studio ad templates, preview URLs, required product/presenter assets, compatible Hook rules and default settings. Returns data for planning and workflow orchestration. Use open_marketing_presets when the user wants an interactive template picker. Does not submit generation.",
-      inputSchema: {},
+      inputSchema: {
+        picker_page: marketingPickerPage
+          .optional()
+          .describe("For picker pagination only. Omit for a catalog lookup."),
+      },
       _meta: appAndModel,
       annotations: {
         readOnlyHint: true,
@@ -285,7 +290,26 @@ export function registerMarketingTools(
         destructiveHint: false,
       },
     },
-    async () => {
+    async ({ picker_page }) => {
+      if (picker_page) {
+        const data = await marketingPickerData(
+          client,
+          fetchPublishedTemplates,
+          picker_page,
+        );
+        return {
+          structuredContent: data,
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                page: picker_page.page,
+                has_next: data.has_next,
+              }),
+            },
+          ],
+        };
+      }
       const catalog = await fetchPublishedTemplates();
       if ("error" in catalog) throw new Error(catalog.error);
       return {
@@ -296,7 +320,7 @@ export function registerMarketingTools(
   );
 
   registerMarketingStudio(server, client, fetchPublishedTemplates, webUrl);
-  registerMarketingPresets(server, fetchPublishedTemplates, webUrl);
+  registerMarketingPresets(server, client, fetchPublishedTemplates, webUrl);
   registerMarketingGeneration(server, client, webUrl, fetchPublishedTemplates);
   registerHookPresets(server, fetchHooks, webUrl);
   const hooksTool = server.tool(
