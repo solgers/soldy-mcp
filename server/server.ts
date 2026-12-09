@@ -20,6 +20,7 @@ export function createServer(
   webUrl = DEFAULT_WEB_URL,
   onUnauthorized?: () => Promise<void>,
   authOptions: ClientAuthOptions = {},
+  requireQuickImageRequestId = false,
 ): { server: McpServer } {
   const server = new McpServer(
     {
@@ -56,6 +57,7 @@ export function createServer(
     client,
     Boolean(authOptions.authorizedWorkspace),
     webUrl,
+    requireQuickImageRequestId,
   );
   registerMarketingTools(server, client, webUrl);
   registerProductTools(server, client);

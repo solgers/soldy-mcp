@@ -28,10 +28,12 @@ const env = z
     SOLDY_MCP_API_SECRET: z.string().min(32),
     SOLDY_MCP_ALLOWED_ORIGINS: z.string().default("https://chatgpt.com"),
     SOLDY_MCP_LOG_FILE: z.string().min(1).optional(),
+    SOLDY_MCP_STATELESS_HTTP: z.enum(["true", "false"]).default("false"),
   })
   .parse(process.env);
 
 const log = createMcpLogger(env.SOLDY_MCP_LOG_FILE);
+const stateless = env.SOLDY_MCP_STATELESS_HTTP === "true";
 const base = {
   captureUsage: env.ANALYTICS_MIXPANEL_TOKEN
     ? captureMixpanelUsage(env.ANALYTICS_MIXPANEL_TOKEN, () =>
@@ -47,15 +49,21 @@ const base = {
   log,
 };
 const http = createHttpMCPServer(
-  { ...base, issuer: new URL(base.apiUrl).origin },
+  { ...base, issuer: new URL(base.apiUrl).origin, stateless },
   soldyOAuth(base.apiUrl, env.SOLDY_MCP_API_SECRET),
 );
 http.listen(env.PORT, env.HOST, () =>
   log("INFO", `Soldy OAuth MCP listening at ${env.SOLDY_MCP_URL}`),
 );
 const shutdown = () => {
-  http.close();
-  http.closeAllConnections();
+  if (!stateless) {
+    http.close();
+    http.closeAllConnections();
+    return;
+  }
+  const deadline = setTimeout(() => http.closeAllConnections(), 30_000);
+  deadline.unref();
+  http.close(() => clearTimeout(deadline));
 };
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);

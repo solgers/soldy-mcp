@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { SoldyAPIClient } from "../api/client.js";
+import { type SoldyAPIClient, SoldyHttpError } from "../api/client.js";
 import { formatApiError } from "../api/errors.js";
 import { resolveUrls } from "../api/files.js";
 import { appAndModel } from "../ui/resources.js";
@@ -264,6 +265,7 @@ export function registerGenerationTools(
   client: SoldyAPIClient,
   workspaceBound: boolean,
   webUrl: string,
+  requireImageRequestId = false,
 ) {
   registerGenerationResult(server, webUrl);
   const referenceHelp = workspaceBound
@@ -326,7 +328,14 @@ export function registerGenerationTools(
       isRecord(body.input_assets) ? body.input_assets : undefined,
       requiredSlots,
       prompt,
-      (url, kind) => persistQuickReference(client, url, kind),
+      (url, kind) => {
+        if (media === "image" && requireImageRequestId) {
+          throw new Error(
+            "Save hosted image references to the workspace first. Pass each upload receipt's material_id and URL so the same reference is available on retry.",
+          );
+        }
+        return persistQuickReference(client, url, kind);
+      },
     );
     return {
       ...body,
@@ -465,8 +474,14 @@ export function registerGenerationTools(
 
   server.tool(
     "create_image",
-    "Submit a unified Quick Generation image task via /public/project/image/generate. This is the modern provider-agnostic path for GPT Image 2 and Gemini image generation. Call get_quick_models (media_type=image) first when you need valid model/mode/parameter combinations.",
+    "Submit an approved Quick Generation image task via /public/project/image/generate. Call get_quick_models (media_type=image) for valid model and mode combinations. Use a separate request_id for each approved submission. After an uncertain result, retry with the same request_id and exactly the same inputs.",
     {
+      request_id: z
+        .uuid()
+        .optional()
+        .describe(
+          "UUID for one approved image submission. Keep it unchanged on retries.",
+        ),
       model: z
         .string()
         .describe("Model registry id, e.g. gpt-image-2 or gemini-3-pro-image."),
@@ -495,7 +510,16 @@ export function registerGenerationTools(
       ),
     },
     { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
-    async (args) => {
+    async ({ request_id, ...args }) => {
+      if (requireImageRequestId && !request_id) {
+        const preparedId = randomUUID();
+        return {
+          ...errorResult(
+            `No task was submitted. Use request_id ${preparedId} with these same approved inputs. Reuse that ID if the submission needs to be retried.`,
+          ),
+          structuredContent: { request_id: preparedId, submitted: false },
+        };
+      }
       let inputAssets: Record<string, unknown> | undefined;
       try {
         inputAssets = workspaceBound
@@ -506,19 +530,33 @@ export function registerGenerationTools(
           `Failed to process input assets: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-      const resp = await client.post<GenerationTask>(
-        "/public/project/image/generate",
-        await withQuickContext(
-          "image",
-          buildImageGenerateBody({ ...args, input_assets: inputAssets }),
-        ),
+      const body = await withQuickContext(
+        "image",
+        buildImageGenerateBody({ ...args, input_assets: inputAssets }),
       );
-      if (resp.code !== 0 || !resp.data) {
-        return errorResult(formatApiError(resp));
+      try {
+        const resp = await client.post<GenerationTask>(
+          "/public/project/image/generate",
+          request_id ? { ...body, idempotency_key: `mcp:${request_id}` } : body,
+        );
+        if (resp.code !== 0 || !resp.data) {
+          return errorResult(formatApiError(resp));
+        }
+        return textResult(
+          `${formatTask("image", resp.data)}\n\nPoll with open_quick_result (media_type=image). Generation typically takes 1-4 minutes.`,
+        );
+      } catch (error) {
+        if (
+          request_id &&
+          error instanceof SoldyHttpError &&
+          error.status === 409
+        ) {
+          return errorResult(
+            `Image submission ${request_id} is still being processed. Retry with the same request_id and inputs after a short wait.`,
+          );
+        }
+        throw error;
       }
-      return textResult(
-        `${formatTask("image", resp.data)}\n\nPoll with open_quick_result (media_type=image). Generation typically takes 1-4 minutes.`,
-      );
     },
   );
 

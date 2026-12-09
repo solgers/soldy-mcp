@@ -14,6 +14,7 @@ import { observeUsage, type Usage } from "../usage.js";
 
 interface TransportConfig {
   captureUsage?: Usage;
+  stateless?: boolean;
   issuer: string;
   resource: string;
   apiUrl: string;
@@ -150,7 +151,12 @@ export function createHttpMCPServer(
       return;
     }
     if (!session && req.method !== "POST") {
-      json(res, 400, { error: "Initialize an MCP session first" });
+      if (config.stateless) {
+        res.setHeader("Allow", "POST, OPTIONS");
+        json(res, 405, { error: "This MCP endpoint accepts POST requests" });
+      } else {
+        json(res, 400, { error: "Initialize an MCP session first" });
+      }
       return;
     }
     if (!session) {
@@ -175,13 +181,14 @@ export function createHttpMCPServer(
             name: identity.workspaceName,
           },
         },
+        config.stateless,
       );
       const entry = {
         server,
         identity: identityKey(identity),
         touchedAt: Date.now(),
         transport: new StreamableHTTPServerTransport({
-          sessionIdGenerator: randomUUID,
+          sessionIdGenerator: config.stateless ? undefined : randomUUID,
           onsessioninitialized: (id) => {
             sessions.set(id, entry);
           },
