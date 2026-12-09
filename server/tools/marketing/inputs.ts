@@ -26,7 +26,7 @@ export const marketingInputs = {
     .max(1)
     .optional()
     .describe(
-      "Selected product. Omit when opening a Marketing template to use its product, or pass [] to keep the slot empty.",
+      "Selected product from the conversation. Keep multiple views in one entry using url and additional_urls; a library ID is optional. Follow references/material.md for attachment uploads. Omit only to use the template product; [] explicitly clears the slot.",
     ),
   presenters: z
     .array(marketingAsset)
@@ -41,7 +41,25 @@ export const marketingInputs = {
     .default([])
     .describe("Optional actual choices from the connected avatar catalog."),
   hook: selection.optional(),
-  user_request: z.string().max(5000).default(""),
-  shot_plan: z.string().max(5000).optional(),
-  settings: z.object(marketingSettings).partial().optional(),
+  user_request: z
+    .string()
+    .max(5000)
+    .default("")
+    .describe(
+      "Explicit additional creative instructions from the user. Do not restate a generic request to make an ad or invent requirements.",
+    ),
+  shot_plan: z
+    .string()
+    .max(5000)
+    .optional()
+    .describe(
+      "Omit to use the selected template prompt and automatically substitute its material references. Supply only an existing edited draft or a user-requested custom prompt; never invent a shot plan just because the user supplied a product. An explicit empty string preserves a cleared draft.",
+    ),
+  settings: z
+    .object(marketingSettings)
+    .partial()
+    .optional()
+    .describe(
+      "Only explicit user overrides or settings from an existing draft. Omit unspecified fields to inherit the selected template model, ratio, resolution and duration.",
+    ),
 };

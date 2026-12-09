@@ -199,26 +199,6 @@ function formatTask(kind: "video" | "image", task: GenerationTask): string {
   return lines.join("\n");
 }
 
-function formatTaskList(kind: "video" | "image", tasks: GenerationTask[]) {
-  if (tasks.length === 0) return `No ${kind} tasks yet.`;
-
-  const lines = [
-    `${kind === "video" ? "Video" : "Image"} tasks`,
-    "",
-    "| Task | Project | Status | Model | Mode | Created | Prompt |",
-    "|---|---|---|---|---|---|---|",
-  ];
-
-  for (const task of tasks) {
-    const prompt = (task.prompt ?? "").replace(/\n/g, " ").slice(0, 60);
-    lines.push(
-      `| \`${scalar(task.id)}\` | \`${scalar(task.project_id)}\` | ${scalar(task.status)} | ${scalar(task.model)} | ${scalar(task.mode)} | ${scalar(task.created_at).slice(0, 16)} | ${prompt || "-"} |`,
-    );
-  }
-
-  return lines.join("\n");
-}
-
 function buildVideoGenerateBody(args: {
   project_id?: string;
   model: string;
@@ -371,11 +351,42 @@ export function registerGenerationTools(
     };
   }
 
+  async function readAttempts(media_type: "image" | "video", task_id: string) {
+    const response = await client.get<GenerationTask[]>(
+      `/public/project/${media_type}/lineage/${encodeURIComponent(task_id)}`,
+      client.authorizedWorkspaceId
+        ? { workspace_id: client.authorizedWorkspaceId }
+        : undefined,
+    );
+    if (response.code !== 0) throw new Error(formatApiError(response));
+    if (!Array.isArray(response.data))
+      throw new Error("Could not read the task retry history.");
+    if (
+      client.authorizedWorkspaceId &&
+      !response.data.some((task) => task.id === task_id)
+    )
+      throw new Error("Task not found in the authorized workspace.");
+    return response.data;
+  }
+
+  async function readTask(media_type: "image" | "video", task_id: string) {
+    // The status endpoint can poll a provider. Verify membership first.
+    if (client.authorizedWorkspaceId) await readAttempts(media_type, task_id);
+    const resp = await client.get<GenerationTask>(
+      `/public/project/${media_type}/task/${encodeURIComponent(task_id)}`,
+      client.authorizedWorkspaceId
+        ? { workspace_id: client.authorizedWorkspaceId }
+        : undefined,
+    );
+    if (resp.code !== 0 || !resp.data) throw new Error(formatApiError(resp));
+    return resp.data;
+  }
+
   server.registerTool(
-    "list_quick_models",
+    "get_quick_models",
     {
       description:
-        "List the enabled Quick Generator models, modes and parameters for the requested media type. Use the returned IDs when configuring image_generate or video_generate.",
+        "List the enabled Quick Generator models, modes and parameters for the requested media type. Use the returned IDs when configuring create_image or create_video.",
       inputSchema: { media_type: mediaType },
       annotations: {
         readOnlyHint: true,
@@ -394,8 +405,8 @@ export function registerGenerationTools(
   );
 
   server.tool(
-    "video_generate",
-    "Submit a unified Quick Generation video task via /public/project/video/generate. A product ad made from a Quick output image belongs in Marketing Studio. A price inquiry never calls this submission tool. Call list_quick_models (media_type=video) first when you need valid model/mode/parameter combinations.",
+    "create_video",
+    "Submit a unified Quick Generation video task via /public/project/video/generate. A product ad made from a Quick output image belongs in Marketing Studio. A price inquiry never calls this submission tool. Call get_quick_models (media_type=video) first when you need valid model/mode/parameter combinations.",
     {
       model: z
         .string()
@@ -403,7 +414,7 @@ export function registerGenerationTools(
       mode: z
         .string()
         .describe(
-          "Mode from list_quick_models (media_type=video), e.g. text_to_video, references, keyframes, image_to_video.",
+          "Mode from get_quick_models (media_type=video), e.g. text_to_video, references, keyframes, image_to_video.",
         ),
       project_id: z
         .string()
@@ -447,14 +458,14 @@ export function registerGenerationTools(
         return errorResult(formatApiError(resp));
       }
       return textResult(
-        `${formatTask("video", resp.data)}\n\nPoll with get_quick_task (media_type=video). Generation typically takes 1-3 minutes.`,
+        `${formatTask("video", resp.data)}\n\nPoll with open_quick_result (media_type=video). Generation typically takes 1-3 minutes.`,
       );
     },
   );
 
   server.tool(
-    "image_generate",
-    "Submit a unified Quick Generation image task via /public/project/image/generate. This is the modern provider-agnostic path for GPT Image 2 and Gemini image generation. Call list_quick_models (media_type=image) first when you need valid model/mode/parameter combinations.",
+    "create_image",
+    "Submit a unified Quick Generation image task via /public/project/image/generate. This is the modern provider-agnostic path for GPT Image 2 and Gemini image generation. Call get_quick_models (media_type=image) first when you need valid model/mode/parameter combinations.",
     {
       model: z
         .string()
@@ -462,7 +473,7 @@ export function registerGenerationTools(
       mode: z
         .string()
         .describe(
-          "Mode from list_quick_models (media_type=image), e.g. text_to_image or image_to_image.",
+          "Mode from get_quick_models (media_type=image), e.g. text_to_image or image_to_image.",
         ),
       project_id: z
         .string()
@@ -506,13 +517,13 @@ export function registerGenerationTools(
         return errorResult(formatApiError(resp));
       }
       return textResult(
-        `${formatTask("image", resp.data)}\n\nPoll with get_quick_task (media_type=image). Generation typically takes 1-4 minutes.`,
+        `${formatTask("image", resp.data)}\n\nPoll with open_quick_result (media_type=image). Generation typically takes 1-4 minutes.`,
       );
     },
   );
 
   server.registerTool(
-    "get_quick_task",
+    "open_quick_result",
     {
       description:
         "Read a Quick Generator task and display its completed media. Use the task ID and media type from the original generation.",
@@ -529,51 +540,32 @@ export function registerGenerationTools(
       },
     },
     async ({ media_type, task_id }) => {
-      if (client.authorizedWorkspaceId) {
-        // The status endpoint can poll a provider. Verify membership first
-        // through the existing workspace-filtered lineage endpoint.
-        const lineage = await client.get<{ id: string }[]>(
-          `/public/project/${media_type}/lineage/${encodeURIComponent(task_id)}`,
-          { workspace_id: client.authorizedWorkspaceId },
-        );
-        if (
-          lineage.code !== 0 ||
-          !Array.isArray(lineage.data) ||
-          !lineage.data.some((task) => task.id === task_id)
-        )
-          return errorResult("Task not found in the authorized workspace.");
-      }
-      const resp = await client.get<GenerationTask>(
-        `/public/project/${media_type}/task/${encodeURIComponent(task_id)}`,
-        client.authorizedWorkspaceId
-          ? { workspace_id: client.authorizedWorkspaceId }
-          : undefined,
-      );
-      if (resp.code !== 0 || !resp.data)
-        return errorResult(formatApiError(resp));
+      const task = await readTask(media_type, task_id);
       const result = generationResult(
         media_type,
-        resp.data,
-        formatTask(media_type, resp.data),
+        task,
+        formatTask(media_type, task),
       );
       return {
         ...result,
         structuredContent: {
           ...result.structuredContent,
           task_id,
-          status_tool: "get_quick_task",
+          status_tool: "open_quick_result",
         },
       };
     },
   );
 
   server.registerTool(
-    "list_quick_tasks",
+    "get_quick_tasks",
     {
       description:
-        "Browse Quick Generator tasks of one media type, optionally filtered by gallery project.",
+        "Get Quick Generator tasks of one media type. Omit task_id to browse with pagination and optional project filter, or supply task_id with media_type for one exact match. Set include_attempts=true with task_id to return every attempt in that task's retry history instead of polling its current status. Do not combine task_id with browse filters. Always returns an items array. Use open_quick_result to display a result card.",
       inputSchema: {
         media_type: mediaType,
+        task_id: taskInput.task_id.optional(),
+        include_attempts: z.boolean().optional(),
         page: z.number().int().optional(),
         page_size: z.number().int().optional(),
         project_id: z.string().optional(),
@@ -584,10 +576,33 @@ export function registerGenerationTools(
         destructiveHint: false,
       },
     },
-    async ({ media_type, page = 1, page_size = 20, project_id }) => {
+    async ({
+      media_type,
+      task_id,
+      include_attempts,
+      page,
+      page_size,
+      project_id,
+    }) => {
+      if (include_attempts && !task_id)
+        return errorResult("include_attempts requires task_id.");
+      if (task_id) {
+        if ([page, page_size, project_id].some((value) => value !== undefined))
+          return errorResult(
+            "Use task_id with media_type and optional include_attempts, or omit task_id to browse with filters.",
+          );
+        const items = include_attempts
+          ? await readAttempts(media_type, task_id)
+          : [await readTask(media_type, task_id)];
+        const payload = { items, total_count: items.length, page: 1 };
+        return {
+          structuredContent: payload,
+          ...textResult(JSON.stringify(payload)),
+        };
+      }
       const params: Record<string, string> = {
-        page: String(page),
-        page_size: String(page_size),
+        page: String(page ?? 1),
+        page_size: String(page_size ?? 20),
       };
       if (client.authorizedWorkspaceId)
         params.workspace_id = client.authorizedWorkspaceId;
@@ -598,9 +613,39 @@ export function registerGenerationTools(
       );
       if (resp.code !== 0) return errorResult(formatApiError(resp));
       const tasks = resp.data ?? [];
-      return textResult(
-        `${formatTaskList(media_type, tasks)}\n\nTotal: ${resp.page?.total_count ?? tasks.length}, page: ${page}`,
+      const payload = {
+        items: tasks,
+        total_count: resp.page?.total_count ?? tasks.length,
+        page: page ?? 1,
+      };
+      return {
+        structuredContent: payload,
+        ...textResult(JSON.stringify(payload)),
+      };
+    },
+  );
+
+  server.registerTool(
+    "delete_quick_task",
+    {
+      description:
+        "Soft-delete one terminal Quick Generator task. Only deletes a task owned by the caller in the approved workspace for OAuth connections. Running tasks and unsettled image charges cannot be deleted. This does not cancel generation or refund credits.",
+      inputSchema: taskInput,
+      annotations: {
+        readOnlyHint: false,
+        openWorldHint: false,
+        destructiveHint: true,
+      },
+    },
+    async ({ media_type, task_id }) => {
+      const resp = await client.delete(
+        `/public/project/${media_type}/task/${encodeURIComponent(task_id)}`,
+        client.authorizedWorkspaceId
+          ? { params: { workspace_id: client.authorizedWorkspaceId } }
+          : undefined,
       );
+      if (resp.code !== 0) return errorResult(formatApiError(resp));
+      return textResult(`Deleted ${media_type} task \`${task_id}\`.`);
     },
   );
 
@@ -627,47 +672,6 @@ export function registerGenerationTools(
       if (resp.code !== 0 || !resp.data)
         return errorResult(formatApiError(resp));
       return textResult(formatTask(media_type, resp.data));
-    },
-  );
-  server.registerTool(
-    "delete_quick_task",
-    {
-      description:
-        "Soft-delete one terminal Quick Generator task. The API rejects deletion of running tasks.",
-      inputSchema: taskInput,
-      annotations: {
-        readOnlyHint: false,
-        openWorldHint: false,
-        destructiveHint: true,
-      },
-    },
-    async ({ media_type, task_id }) => {
-      const resp = await client.delete(
-        `/public/project/${media_type}/task/${encodeURIComponent(task_id)}`,
-      );
-      if (resp.code !== 0) return errorResult(formatApiError(resp));
-      return textResult(`Deleted ${media_type} task \`${task_id}\`.`);
-    },
-  );
-  server.registerTool(
-    "get_quick_task_lineage",
-    {
-      description:
-        "Read all attempts in the retry history of a Quick Generator task.",
-      inputSchema: taskInput,
-      annotations: {
-        readOnlyHint: true,
-        openWorldHint: false,
-        destructiveHint: false,
-      },
-    },
-    async ({ media_type, task_id }) => {
-      const resp = await client.get<GenerationTask[]>(
-        `/public/project/${media_type}/lineage/${encodeURIComponent(task_id)}`,
-      );
-      if (resp.code !== 0 || !resp.data)
-        return errorResult(formatApiError(resp));
-      return textResult(jsonBlock(resp.data));
     },
   );
 }

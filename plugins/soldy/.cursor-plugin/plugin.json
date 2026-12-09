@@ -1,0 +1,13 @@
+{
+  "name": "soldy",
+  "displayName": "Soldy",
+  "version": "0.1.0",
+  "description": "Create product video ads, recreate reference clips and try new opening hooks with Soldy.",
+  "author": { "name": "Soldy" },
+  "homepage": "https://soldy.ai",
+  "repository": "https://github.com/solgers/soldy-mcp",
+  "logo": "assets/logo.png",
+  "keywords": ["video", "product ads", "ugc", "recast", "mcp"],
+  "category": "integrations",
+  "mcpServers": "./mcp.json"
+}

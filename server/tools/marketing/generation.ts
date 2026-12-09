@@ -8,11 +8,10 @@ import {
 } from "../../api/client.js";
 import { insufficientCreditsResult } from "../../api/errors.js";
 import { seedanceShareUrl } from "../../ui/links.js";
-import { appAndModel } from "../../ui/resources.js";
+import { appAndModel, mediaOrigins } from "../../ui/resources.js";
 import { generationResult, resultTemplate } from "../../ui/results.js";
 import { media } from "../assets/materials.js";
 import {
-  MARKETING_MODELS,
   MODULE_ENUM_VALUES,
   RATIO_OPTIONS,
   RESOLUTION_OPTIONS,
@@ -54,13 +53,6 @@ export function registerMarketingGeneration(
   catalog: () => Promise<{ items: PlannedTemplate[] } | { error: string }>,
 ) {
   async function estimate(settings: z.infer<typeof input>["settings"]) {
-    const model = MARKETING_MODELS.find(
-      (candidate) => candidate.value === settings.model,
-    );
-    if (model && !model.resolutions.includes(settings.resolution.toLowerCase()))
-      throw new Error(
-        `${model.name} supports ${model.resolutions.join(", ")}.`,
-      );
     const response = await client.post("/public/credits/video-estimate", {
       type: "marketing",
       model: settings.model,
@@ -129,7 +121,7 @@ export function registerMarketingGeneration(
     return body;
   }
   server.registerTool(
-    "quote_marketing_generation",
+    "get_marketing_quote",
     {
       title: "Estimate ad credits",
       description:
@@ -147,13 +139,10 @@ export function registerMarketingGeneration(
       const credits = await estimate(draft.settings);
       const available = await client.availableCredits();
       if (credits > 0 && available < credits)
-        return insufficientCreditsResult(
-          client.authorizedWorkspaceId ? undefined : webUrl,
-          {
-            credits,
-            available_credits: available,
-          },
-        );
+        return insufficientCreditsResult({
+          credits,
+          available_credits: available,
+        });
       return result({
         credits,
         available_credits: available,
@@ -162,7 +151,7 @@ export function registerMarketingGeneration(
     },
   );
   server.registerTool(
-    "generate_marketing_video",
+    "create_marketing_video",
     {
       title: "Generate ad",
       description:
@@ -192,9 +181,7 @@ export function registerMarketingGeneration(
       }
       if (response.code !== 0) {
         if (response.msg_code === "INSUFFICIENT_CREDITS")
-          return insufficientCreditsResult(
-            client.authorizedWorkspaceId ? undefined : webUrl,
-          );
+          return insufficientCreditsResult();
         throw new Error(response.msg || "Generation declined");
       }
       const task = accepted.parse(response.data);
@@ -205,7 +192,7 @@ export function registerMarketingGeneration(
     },
   );
   server.registerTool(
-    "get_marketing_generation",
+    "open_marketing_result",
     {
       title: "Ad generation status",
       description:
@@ -253,14 +240,60 @@ export async function readMarketingGeneration(
       error: z.string().optional(),
     })
     .parse(response.data);
+  const resolvedResult = { ...task.result };
+  let mediaExpiresAt: string | undefined;
+  let mediaVariant: string | undefined;
+  if (task.status === "succeeded") {
+    // Stored task URLs are public derivatives. Use the same entitlement resolver
+    // as the website; never guess a private path or silently deliver a watermark.
+    const resolved = new Map<
+      string,
+      Awaited<ReturnType<SoldyAPIClient["getGenerationDisplay"]>>
+    >();
+    async function resolveSource(source: unknown) {
+      if (typeof source !== "string" || !URL.canParse(source)) return source;
+      const url = new URL(source);
+      if (url.username || url.password || !mediaOrigins.includes(url.origin))
+        return source;
+      const parts = decodeURIComponent(url.pathname).split("/").filter(Boolean);
+      const pathParts =
+        url.hostname === "storage.googleapis.com" ? parts.slice(1) : parts;
+      if (pathParts.length !== 5 || pathParts[3] !== "generation-watermarked")
+        return source;
+      const objectPath = pathParts.join("/");
+      const display =
+        resolved.get(objectPath) ??
+        (await client.getGenerationDisplay(task_id, objectPath));
+      resolved.set(objectPath, display);
+      if (
+        display.expires_at &&
+        (!mediaExpiresAt ||
+          Date.parse(display.expires_at) < Date.parse(mediaExpiresAt))
+      ) {
+        mediaExpiresAt = display.expires_at;
+      }
+      mediaVariant ??= display.variant;
+      return display.display_url;
+    }
+    for (const key of ["target_url", "video_url", "thumbnail_url"]) {
+      const source = resolvedResult[key];
+      if (Array.isArray(source)) {
+        const urls = [];
+        for (const item of source) urls.push(await resolveSource(item));
+        resolvedResult[key] = urls;
+      } else if (typeof source === "string") {
+        resolvedResult[key] = await resolveSource(source);
+      }
+    }
+  }
   const value = generationResult(
     "video",
     {
       status: task.status,
       error: task.failure_reason || task.error,
       results: {
-        ...task.result,
-        video_url: task.result?.target_url ?? task.result?.video_url,
+        ...resolvedResult,
+        video_url: resolvedResult.target_url ?? resolvedResult.video_url,
       },
     },
     task_id,
@@ -269,8 +302,11 @@ export async function readMarketingGeneration(
     ...value,
     structuredContent: {
       ...task,
+      result: resolvedResult,
+      media_expires_at: mediaExpiresAt,
+      media_variant: mediaVariant,
       ...value.structuredContent,
-      status_tool: "get_marketing_generation",
+      status_tool: "open_marketing_result",
       task_id,
       share_url: seedanceShareUrl(webUrl, task_id),
     },

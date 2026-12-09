@@ -8,22 +8,32 @@ export function registerWorkspaceTools(
   workspaceBound: boolean,
 ): void {
   server.registerTool(
-    "list_workspaces",
+    "get_workspaces",
     {
       description:
-        "List the workspaces available to this connection. A workspace-bound connection returns its approved workspace.",
-      inputSchema: {},
+        "List the workspaces available to this connection. A workspace-bound connection returns its approved workspace. Set include_balance to true when the user asks for available organization credits or requests the balance during setup.",
+      inputSchema: { include_balance: z.boolean().optional() },
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
         openWorldHint: false,
       },
     },
-    async () => ({
-      content: [
-        { type: "text", text: JSON.stringify(await client.listWorkspaces()) },
-      ],
-    }),
+    async ({ include_balance }) => {
+      const workspaces = await client.listWorkspaces();
+      if (!include_balance)
+        return {
+          content: [{ type: "text", text: JSON.stringify(workspaces) }],
+        };
+      const summary = {
+        workspaces,
+        available_credits: await client.availableCredits(),
+      };
+      return {
+        structuredContent: summary,
+        content: [{ type: "text", text: JSON.stringify(summary) }],
+      };
+    },
   );
   if (workspaceBound) return;
   server.registerTool(

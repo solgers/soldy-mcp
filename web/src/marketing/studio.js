@@ -62,7 +62,7 @@
   const canCall = () =>
     Boolean(capabilities.serverTools || window.openai?.callTool);
   async function tool(name, args) {
-    if (name === "quote_marketing_generation" && args.configuration)
+    if (name === "get_marketing_quote" && args.configuration)
       args = { ...args, draft: args.configuration };
     const result = capabilities.serverTools
       ? await rpc("tools/call", { name, arguments: args })
@@ -288,7 +288,23 @@
     try {
       const { marketing_template_id, module, template_name, ...configuration } =
         read();
-      await navigate("show_marketing_presets", {
+      // Carry user edits, not unchanged defaults belonging to the old showcase.
+      for (const path of output.inherited_fields || []) {
+        const [key, nested] = path.split(".");
+        const currentValue = nested
+          ? configuration[key]?.[nested]
+          : configuration[key];
+        const initialValue = nested
+          ? output.configuration[key]?.[nested]
+          : output.configuration[key];
+        if (JSON.stringify(currentValue) !== JSON.stringify(initialValue))
+          continue;
+        if (nested) {
+          configuration[key] = { ...configuration[key] };
+          delete configuration[key][nested];
+        } else delete configuration[key];
+      }
+      await navigate("open_marketing_presets", {
         ...configuration,
         available_presenters: output.available_presenters || [],
         selected_template_id: marketing_template_id,
@@ -391,15 +407,9 @@
   function renderModelPicker() {
     const models = output.models || [];
     const active = models.find((m) => m.value === state.settings.model);
-    byId("model").textContent =
-      active?.name ||
-      (state.settings.model === "doubao-seedance-2-0-260128"
-        ? "Seedance 2.0"
-        : state.settings.model);
+    byId("model").textContent = active?.name || state.settings.model;
     modelTrigger.disabled = models.length < 2;
-    modelTrigger.title = output.model_catalog_unavailable
-      ? "Model catalog unavailable. Using your current selection."
-      : "Select model";
+    modelTrigger.title = "Select model";
     byId("model-options").replaceChildren(
       ...models.map((m) => {
         const selected = active?.value === m.value;
@@ -584,7 +594,6 @@
         ? { task_id: saved.task.task_id }
         : undefined,
       callTool: tool,
-      downloadHost: { call: rpc, capabilities: () => capabilities },
       canGenerate: () => next.can_generate && canCall(),
       validate: () => {
         if (hookMismatch()) return true;
@@ -603,10 +612,10 @@
         return form.checkValidity() ? "" : "Check the generation settings";
       },
       tools: {
-        quote: "quote_marketing_generation",
+        quote: "get_marketing_quote",
         quoteArgs: (configuration) => ({ configuration }),
-        submit: "generate_marketing_video",
-        status: "get_marketing_generation",
+        submit: "create_marketing_video",
+        status: "open_marketing_result",
       },
     });
     controller.refresh();
@@ -651,8 +660,11 @@
     if (!pending) return;
     calls.delete(m.id);
     clearTimeout(pending.timer);
-    if (m.error) pending.reject(Error(m.error.message));
-    else {
+    if (m.error) {
+      pending.reject(
+        Object.assign(new Error(m.error.message), { code: m.error.code }),
+      );
+    } else {
       origin = event.origin;
       pending.resolve(m.result);
     }

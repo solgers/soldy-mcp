@@ -75,7 +75,7 @@ export function registerStudioMaterials(
   }
 
   server.registerTool(
-    "list_studio_materials",
+    "get_studio_materials",
     {
       title: "Browse studio media",
       description:

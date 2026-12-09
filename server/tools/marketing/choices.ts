@@ -332,28 +332,6 @@ export const RESOLUTION_OPTIONS = [
   "1080P",
 ] as const;
 
-// Only these registry models have a Marketing submission contract.
-export const MARKETING_MODELS = [
-  {
-    id: "seedance-2.5-flash",
-    value: "doubao-seedance-2-5-flash-261115",
-    name: "Seedance 2.5 Flash",
-    resolutions: ["480p", "720p"],
-  },
-  {
-    id: "seedance-2.5",
-    value: "doubao-seedance-2-5-260628",
-    name: "Seedance 2.5",
-    resolutions: ["480p", "720p", "1080p"],
-  },
-  {
-    id: "seedance-2.0",
-    value: "doubao-seedance-2-0-260128",
-    name: "Seedance 2.0",
-    resolutions: ["480p", "720p", "1080p", "4k"],
-  },
-];
-
 // Duration bounds mirror models.MarketingTemplate* constants.
 export const DURATION_MIN_SECONDS = 4;
 export const DURATION_MAX_SECONDS = 15;
@@ -367,7 +345,6 @@ export const PARAM_DEFAULTS = {
   ratio: "9:16",
   duration: 10,
   resolution: "720p",
-  model: "doubao-seedance-2-0-260128",
 } as const;
 
 export interface DurationRange {

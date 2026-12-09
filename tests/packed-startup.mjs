@@ -54,7 +54,7 @@ async function probe(command, args, settings, admin) {
       });
       assert.ok(!response.isError);
     } else {
-      assert.ok(names.includes("avatar_search"));
+      assert.ok(names.includes("get_avatars"));
     }
   } finally {
     await client.close();

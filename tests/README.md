@@ -30,8 +30,8 @@ Run `bun run test:package` to build and unpack the distributable, start its decl
 Read-only & cheap endpoints:
 
 - `list_tools`
-- Quick Generator: `list_quick_models` and `list_quick_tasks`, each exercised with both media types.
-- Marketing Studio: `list_marketing_generations`, `list_marketing_templates`
+- Quick Generator: `get_quick_models` and `get_quick_tasks`, each exercised with both media types.
+- Marketing Studio: `get_marketing_generations`, `get_marketing_templates`
   (template drift check)
 
 ## What is skipped
@@ -39,8 +39,8 @@ Read-only & cheap endpoints:
 The `_generate` tools spend credits and take minutes, so they are skipped by
 default. Run them manually with the argument shapes printed in the skip notes:
 
-- `video_generate`, `image_generate`
-- `generate_marketing_video`
+- `create_video`, `create_image`
+- `create_marketing_video`
 
 ## Exit code
 

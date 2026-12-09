@@ -15,6 +15,7 @@ const rowSchema = z.object({
   width: z.number().nullish(),
   height: z.number().nullish(),
   ratio: z.string().nullish(),
+  source_category: z.string().nullish(),
   showcase_type: z.string().optional().default("swap_elements"),
   recreate_payload: z
     .object({
@@ -81,6 +82,7 @@ export async function listPublishedShowcases(
   apiUrl: string,
   page: number,
   catalogType: "explore" | "trending",
+  sourceCategory?: string,
 ) {
   const url = new URL("/api/v1/public/recast/templates", apiUrl);
   url.search = new URLSearchParams({
@@ -91,11 +93,20 @@ export async function listPublishedShowcases(
     catalog_type: catalogType,
     showcase_type: "swap_elements",
   }).toString();
+  if (sourceCategory) {
+    url.searchParams.delete("catalog_type");
+    url.searchParams.set("source_category", sourceCategory);
+  }
   const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
     throw new Error(`Soldy Recast catalog returned HTTP ${response.status}.`);
   }
   const catalog = catalogSchema.parse(await response.json());
+  if (
+    sourceCategory &&
+    catalog.data.some((row) => row.source_category !== sourceCategory)
+  )
+    throw new Error("Recast response did not match the selected category.");
   const showcases = catalog.data
     .filter((row) => row.showcase_type === "swap_elements")
     .map((row) => {
@@ -110,8 +121,8 @@ export async function listPublishedShowcases(
       return {
         id: row.id,
         template_id: row.id,
-        name: row.name,
-        description: row.description,
+        name: "Recast showcase",
+        description: "",
         reference: row.video_url,
         referencePreview,
         referencePoster: row.poster_url,
@@ -121,9 +132,22 @@ export async function listPublishedShowcases(
         durationMs: row.duration_ms,
         recipe,
         prompt: recipe
-          ? `Prepare a Soldy Recast draft using "${row.name}" (template ID: ${row.id}).`
+          ? `Prepare a Soldy Recast draft using template ID ${row.id} and inherit its recipe unless the user supplies replacements.`
           : undefined,
       };
     });
   return { showcases, page: catalog.page };
+}
+
+export async function listShowcaseCategories(
+  apiUrl: string,
+): Promise<string[]> {
+  const url = new URL("/api/v1/public/recast/discovery-categories", apiUrl);
+  url.searchParams.set("showcase_type", "swap_elements");
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok)
+    throw new Error(`Recast categories returned HTTP ${response.status}.`);
+  return z
+    .object({ code: z.literal(0), data: z.array(z.string().min(1)) })
+    .parse(await response.json()).data;
 }

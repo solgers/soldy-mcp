@@ -29,13 +29,18 @@ const edit = z.object({
       }),
     )
     .max(30)
-    .default([]),
-  user_input: z.string().trim().max(4000).default(""),
+    .optional(),
+  user_input: z.string().trim().max(4000).optional(),
   ...outputSettings.partial().shape,
 });
 // Match the Studio editor: keep existing keys, number fresh selections in
 // order, and don't reuse a dangling mention from a previously keyed selection.
-function prepareRecastInputs(changes: z.infer<typeof edit>) {
+function prepareRecastInputs(
+  changes: z.infer<typeof edit> & {
+    images: NonNullable<z.infer<typeof edit>["images"]>;
+    user_input: string;
+  },
+) {
   const mentions = new Set<string>();
   const user_input = changes.user_input.replace(
     /(?<!\w)@(?:material:\[Image ([1-9]\d*)\]|Image[ \t]*([1-9]\d*)(?!\w))/gi,
@@ -130,11 +135,11 @@ export function registerRecastGeneration(
       .trim()
       .replace(/\.(mp4|mov|mkv)$/i, "");
   server.registerTool(
-    "import_recast_video",
+    "upload_recast_video",
     {
       title: "Import Recast reference video",
       description:
-        "Import the original video already supplied for Recast. Pass exactly one source: the host-provided video in file, an accessible HTTPS video in source_url, or (local stdio only) the actual attachment path in local_path. Never invent a URL or ask for the video twice. If the attachment is unreadable, explain why in chat. When ready, open_recast_studio with the returned template_id and the selected replacements. Never starts generation.",
+        "Import the original video already supplied for Recast. Follow references/material.md for source selection. Pass exactly one source: file, an accessible HTTPS video in source_url, or (local stdio only) the actual attachment path in local_path. Never invent a URL or ask for the video twice. If the attachment is unreadable, explain why in chat. When ready, open_recast_studio with the returned template_id and the selected replacements. Never starts generation.",
       inputSchema: {
         file: fileInput.optional(),
         ...(client.supportsLocalFileUploads
@@ -172,7 +177,7 @@ export function registerRecastGeneration(
     "get_recast_reference",
     {
       description:
-        "Read the processing state of a reference imported by import_recast_video. When ready, pass the returned template_id and current edits to open_recast_studio. On failure, explain the returned reason in chat. Does not start video generation.",
+        "Read the processing state of a reference imported by upload_recast_video. When ready, pass the returned template_id and current edits to open_recast_studio. On failure, explain the returned reason in chat. Does not start video generation.",
       inputSchema: { reference_id: id },
       annotations: {
         readOnlyHint: true,
@@ -210,6 +215,8 @@ export function registerRecastGeneration(
             resolution: z.string().nullish(),
             ratio: z.string().nullish(),
             keep_original_bgm: z.boolean().nullish(),
+            prompt: z.string().nullish(),
+            images: edit.shape.images.nullish(),
           })
           .nullish(),
       }),
@@ -220,9 +227,7 @@ export function registerRecastGeneration(
       resolution: changes.resolution ?? (recipe?.resolution || "720p"),
       ratio:
         changes.ratio ??
-        (template.source === "user"
-          ? sourceRatio(template)
-          : recipe?.ratio || "9:16"),
+        sourceRatio({ ...template, ratio: template.ratio || recipe?.ratio }),
       keep_original_bgm:
         changes.keep_original_bgm ?? recipe?.keep_original_bgm ?? false,
     });
@@ -253,7 +258,11 @@ export function registerRecastGeneration(
       maxSeconds,
       Math.ceil(template.duration_ms / 1000),
     );
-    const configuration = prepareRecastInputs(changes);
+    const configuration = prepareRecastInputs({
+      ...changes,
+      images: changes.images ?? recipe?.images ?? [],
+      user_input: changes.user_input ?? recipe?.prompt ?? "",
+    });
     return {
       template,
       restriction,
@@ -280,7 +289,7 @@ export function registerRecastGeneration(
     {
       title: "Recast Studio",
       description:
-        "Open the editable Recast draft for the confirmed original video. Use its ready template_id and carry forward the replacement images, instructions and settings. This does not submit a render.",
+        "Open the editable Recast draft for the confirmed original video. Use its ready template_id. Omit images and user_input to inherit that exact showcase's replacement images and prompt. Pass only explicit user replacements or an edited draft; [] and an empty string deliberately clear the corresponding field. Never invent replacement instructions. This does not submit a render.",
       inputSchema: {
         template_id: id,
         ...edit.shape,
@@ -325,7 +334,7 @@ export function registerRecastGeneration(
     },
   );
   server.registerTool(
-    "quote_recast_generation",
+    "get_recast_quote",
     {
       description:
         "Quote one real Studio render. Use the selected original Studio template ID, approved assets and instructions. For a price check, only template_id is required. A prompt or selected image is needed to generate. Fresh images are numbered in selection order. Preserve existing reference_key values. If a referenced image is missing, return the estimate. Supply the missing input and quote again before generation. Published recipe images may be reused when requested. Omit settings the user left open to use template and Studio defaults. Validate explicit settings through Studio pricing. Check available credits before approval. Insufficient funds return the estimate and balance; do not submit. Show the workspace, inputs and estimated credits. When free_trial.available is true, tell the user how many free generations remain and offer the free option. Set use_free_trial only for their selected billing method. Soldy calculates the actual cost when it accepts the task.",
@@ -409,13 +418,10 @@ export function registerRecastGeneration(
       }
       const available = await client.availableCredits();
       if (credits > 0 && available < credits) {
-        const insufficient = insufficientCreditsResult(
-          client.authorizedWorkspaceId ? undefined : webUrl,
-          {
-            credits,
-            available_credits: available,
-          },
-        );
+        const insufficient = insufficientCreditsResult({
+          credits,
+          available_credits: available,
+        });
         if (free_trial)
           insufficient.structuredContent = {
             ...insufficient.structuredContent,
@@ -451,7 +457,7 @@ export function registerRecastGeneration(
     },
   );
   server.registerTool(
-    "generate_recast_video",
+    "create_recast_video",
     {
       title: "Generate Recast video",
       description:
@@ -501,14 +507,12 @@ export function registerRecastGeneration(
           message: trialUnavailable,
         });
       if (response.code !== 0 && response.msg_code === "INSUFFICIENT_CREDITS")
-        return insufficientCreditsResult(
-          client.authorizedWorkspaceId ? undefined : webUrl,
-        );
+        return insufficientCreditsResult();
       return result(data(response, accepted));
     },
   );
   server.registerTool(
-    "get_recast_generation",
+    "open_recast_result",
     {
       description:
         "Open the Recast result card for preview or download. The card updates its own progress. For a text status request use get_studio_generation_status.",
@@ -568,7 +572,7 @@ export async function readRecastGeneration(
     structuredContent: {
       ...preview.structuredContent,
       ...details,
-      status_tool: "get_recast_generation",
+      status_tool: "open_recast_result",
     },
   };
 }

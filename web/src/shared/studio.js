@@ -211,7 +211,7 @@ const StudioUI = (() => {
         for (let i = 0; i < 6; i++) grid.append(el("div", "media-skeleton"));
       }
       try {
-        const value = await callTool("list_studio_materials", {
+        const value = await callTool("get_studio_materials", {
           category: "all",
           source,
           search,
@@ -411,25 +411,47 @@ const StudioUI = (() => {
   }
   // Ask the host to display one result card for a confirmed submission.
   // Polling, rehydrating a card and refreshing an existing quote stay read-only.
-  const notifiedTasks = new Set();
+  const notifiedTasks = new Map();
   function taskFollowUp(request, supportsTextMessages) {
     return async (statusTool, taskId) => {
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(taskId)) return false;
-      if (!supportsTextMessages() && !window.openai?.sendFollowUpMessage)
+      const nativeSend = window.openai?.sendFollowUpMessage;
+      if (typeof nativeSend !== "function" && !supportsTextMessages())
         return false;
       const key = `${statusTool}:${taskId}`;
-      if (notifiedTasks.has(key)) return true;
-      notifiedTasks.add(key); // A timed-out acknowledgment may already have started the turn.
+      if (notifiedTasks.has(key)) return notifiedTasks.get(key);
       const text = `Open the Soldy result card for task ${taskId}. Call ${statusTool} once with this task_id. The card tracks progress. Do not wait, poll in chat, or generate again.`;
-      if (!supportsTextMessages()) {
-        await window.openai.sendFollowUpMessage({ prompt: text });
-        return true;
-      }
-      const result = await request("ui/message", {
-        role: "user",
-        content: [{ type: "text", text }],
-      });
-      return !result?.isError;
+      const delivery = (async () => {
+        const delays = [500, 1500, 3000];
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const result =
+              typeof nativeSend === "function"
+                ? await nativeSend.call(window.openai, { prompt: text })
+                : await request("ui/message", {
+                    role: "user",
+                    content: [{ type: "text", text }],
+                  });
+            return !result?.isError;
+          } catch (error) {
+            // Only this explicit rejection guarantees no turn started.
+            if (
+              error?.code !== -32601 ||
+              error.message !==
+                "MCP app messages require an available composer" ||
+              attempt >= delays.length
+            )
+              return false;
+            await new Promise((resolve) =>
+              setTimeout(resolve, delays[attempt]),
+            );
+          }
+        }
+      })();
+      notifiedTasks.set(key, delivery);
+      const sent = await delivery;
+      if (!sent) notifiedTasks.delete(key);
+      return sent;
     };
   }
   function generation({
@@ -442,7 +464,6 @@ const StudioUI = (() => {
     tools,
     canGenerate,
     followUp,
-    downloadHost,
     initialTask,
   }) {
     const action = byId("generate"),
@@ -453,7 +474,6 @@ const StudioUI = (() => {
       locked = false,
       disposed = false,
       balanceBlocked = false,
-      openedBilling = false,
       submittedConfig = initialTask ? JSON.stringify(read()) : undefined;
     function setAction(credits, state = "idle", free = false) {
       const amount = free
@@ -517,8 +537,23 @@ const StudioUI = (() => {
         Promise.resolve(followUp(tools.status, task.task_id))
           .catch(() => false)
           .then((sent) => {
-            if (!sent && !disposed && status.textContent === receipt)
-              status.textContent = `${receipt}. Ask in chat to show this result.`;
+            if (!sent && !disposed && status.textContent === receipt) {
+              status.textContent = `${receipt}. Chat handoff was not accepted. `;
+              const retry = button("Show result in chat", "", async () => {
+                retry.disabled = true;
+                const delivered = await followUp(
+                  tools.status,
+                  task.task_id,
+                ).catch(() => false);
+                if (delivered) status.textContent = receipt;
+                else {
+                  retry.disabled = false;
+                  retry.title =
+                    "This client could not send the message. Ask in chat to show this task.";
+                }
+              });
+              status.append(retry);
+            }
           });
       }
     }
@@ -529,12 +564,8 @@ const StudioUI = (() => {
       action.disabled = true;
       showCreditNotice(note, value);
     }
-    function recheckBalance(event) {
-      if (!balanceBlocked || document.hidden) return;
-      // Focusing the iframe for the first click must leave its link in the DOM.
-      if (event.type === "focus" && !openedBilling) return;
-      openedBilling = false;
-      refresh();
+    function recheckBalance() {
+      if (balanceBlocked && !document.hidden) refresh();
     }
     function showCreditNotice(target, value) {
       const message =
@@ -542,35 +573,7 @@ const StudioUI = (() => {
         Number.isFinite(value.available_credits)
           ? `Not enough credits. Required: ${value.credits}. Available: ${value.available_credits}.`
           : "Not enough credits to generate.";
-      target.textContent = `${message} `;
-      if (safe(value.billing_url)) {
-        const link = el("a", "", "Add credits");
-        link.href = value.billing_url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.onclick = async (event) => {
-          openedBilling = true;
-          const host = downloadHost?.capabilities().openLinks;
-          if (!host && !window.openai?.openExternal) return;
-          event.preventDefault();
-          try {
-            if (host) {
-              const response = await downloadHost.call("ui/open-link", {
-                url: link.href,
-              });
-              if (response?.isError) throw Error("Link unavailable");
-            } else await window.openai.openExternal({ href: link.href });
-          } catch {
-            link.onclick = null;
-            target.append(
-              " The client could not open the link. You can copy its address.",
-            );
-          }
-        };
-        target.append(link, " or contact your organization owner.");
-      } else {
-        target.textContent = message + " Contact your organization owner.";
-      }
+      target.textContent = message + " Contact your organization owner.";
     }
     // A message explains an error; true silently blocks an incomplete form.
     function validationMessage(issue) {
@@ -977,6 +980,8 @@ function createTemplateBrowser({
   canFill,
   select,
   describe,
+  showCaptions = true,
+  examples,
 }) {
   const filters = section.querySelector(".template-tabs");
   const viewport = section.querySelector(".template-scroll");
@@ -1016,44 +1021,70 @@ function createTemplateBrowser({
   function append(result) {
     page = result.page;
     more = result.more;
-    for (const item of result.items) {
-      const { id, name, label, poster, preview } = describe(item);
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const tile = StudioUI.button("", "template-tile", () =>
-        select(item, tile),
-      );
-      tile.dataset.templateId = id;
-      tile.setAttribute("aria-label", `Use ${name}`);
-      if (StudioUI.safe(poster)) {
-        const img = document.createElement("img");
-        img.alt = "";
-        img.decoding = "async";
-        img.loading = "lazy";
-        img.src = poster;
-        tile.append(img);
+    for (const group of result.items) {
+      const items = examples ? examples(group) : [group];
+      const container = examples
+        ? StudioUI.el("article", "template-group")
+        : grid;
+      const samples = examples
+        ? StudioUI.el("div", "template-samples")
+        : container;
+      if (examples) container.append(samples);
+      for (const item of items) {
+        const { id, name, label, poster, preview } = describe(item);
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const tile = StudioUI.button("", "template-tile", () =>
+          select(item, tile),
+        );
+        tile.dataset.templateId = id;
+        tile.setAttribute("aria-label", `Use ${name}`);
+        if (StudioUI.safe(poster)) {
+          const img = document.createElement("img");
+          img.alt = "";
+          img.decoding = "async";
+          img.loading = "lazy";
+          img.src = poster;
+          tile.append(img);
+        }
+        if (StudioUI.safe(preview)) {
+          const video = document.createElement("video");
+          video.muted = true;
+          video.loop = true;
+          video.playsInline = true;
+          video.preload = "none";
+          video.dataset.preview = preview;
+          video.onplaying = () => video.classList.add("playing");
+          video.onerror = () => {
+            video.hidden = true;
+            observer.unobserve(video);
+            visible.delete(video);
+          };
+          tile.append(video);
+          observer.observe(video);
+        }
+        if (showCaptions && !examples) {
+          const caption = StudioUI.el("span", "template-caption");
+          if (label) caption.append(StudioUI.el("small", "", label));
+          caption.append(StudioUI.el("strong", "", name));
+          tile.append(caption);
+        }
+        samples.append(tile);
       }
-      if (StudioUI.safe(preview)) {
-        const video = document.createElement("video");
-        video.muted = true;
-        video.loop = true;
-        video.playsInline = true;
-        video.preload = "none";
-        video.dataset.preview = preview;
-        video.onplaying = () => video.classList.add("playing");
-        video.onerror = () => {
-          video.hidden = true;
-          observer.unobserve(video);
-          visible.delete(video);
-        };
-        tile.append(video);
-        observer.observe(video);
+      if (examples && samples.childElementCount) {
+        const details = describe(group);
+        const footer = StudioUI.el("div", "template-group-footer");
+        const copy = StudioUI.el("div", "");
+        copy.append(StudioUI.el("strong", "", details.name));
+        if (group.description)
+          copy.append(StudioUI.el("small", "", group.description));
+        footer.append(
+          copy,
+          StudioUI.button("Try", "template-try", () => select(items[0])),
+        );
+        container.append(footer);
+        grid.append(container);
       }
-      const caption = StudioUI.el("span", "template-caption");
-      if (label) caption.append(StudioUI.el("small", "", label));
-      caption.append(StudioUI.el("strong", "", name));
-      tile.append(caption);
-      grid.append(tile);
     }
     feedback.textContent =
       seen.size || more ? "" : "No templates in this category.";
@@ -1115,11 +1146,15 @@ function createTemplateBrowser({
       queueMicrotask(fillViewport);
     } else void load();
   }
-  for (const [key, label] of tabs) {
-    const button = StudioUI.button(label, "", () => start(key));
-    button.dataset.tab = key;
-    filters.append(button);
+  function setTabs(values) {
+    filters.replaceChildren();
+    for (const [key, label] of values) {
+      const button = StudioUI.button(label, "", () => start(key));
+      button.dataset.tab = key;
+      filters.append(button);
+    }
   }
+  setTabs(tabs);
   function nearEnd() {
     return (
       viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 48
@@ -1159,7 +1194,7 @@ function createTemplateBrowser({
     if (["ArrowDown", "PageDown", "End"].includes(e.key) && nearEnd())
       void load();
   });
-  return { start, pause, fillViewport };
+  return { start, pause, fillViewport, setTabs };
 }
 
 function createMaterialMentionPicker(

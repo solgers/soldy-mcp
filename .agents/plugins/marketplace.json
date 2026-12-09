@@ -1,0 +1,12 @@
+{
+  "name": "soldy",
+  "interface": { "displayName": "Soldy" },
+  "plugins": [
+    {
+      "name": "soldy",
+      "source": { "source": "local", "path": "./plugins/soldy" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Creativity"
+    }
+  ]
+}

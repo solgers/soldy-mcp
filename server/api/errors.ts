@@ -13,11 +13,11 @@ const friendlyMessages: Record<string, string> = {
   INVALID_API_KEY: "API Key invalid or revoked.",
   TOKEN_REQUIRED: "Authentication required. Check your API key.",
   MARKETING_TEMPLATE_NOT_FOUND:
-    "Marketing template not found or no longer published. Re-run list_marketing_templates and pick a current marketing_template_id.",
+    "Marketing template not found or no longer published. Re-run get_marketing_templates and pick a current marketing_template_id.",
   MARKETING_TEMPLATE_HOOK_NOT_ALLOWED:
-    "That opening hook is not allowed for the selected template (or the template's `module` does not match). Check the template's hook_policy in list_marketing_templates.",
+    "That opening hook is not allowed for the selected template (or the template's `module` does not match). Check the template's hook_policy in get_marketing_templates.",
   MARKETING_TEMPLATE_HOOK_DURATION_INVALID:
-    "Duration is outside what this template allows. Use the template's duration_range from list_marketing_templates (duration_range_with_hook when a hook_id is attached); `-1` auto is not accepted with a marketing_template_id.",
+    "Duration is outside what this template allows. Use the template's duration_range from get_marketing_templates (duration_range_with_hook when a hook_id is attached); `-1` auto is not accepted with a marketing_template_id.",
   HOOK_MODULE_NOT_SUPPORTED:
     "This template does not support opening hooks. Drop hook_id, or pick a hook_capable template.",
 };
@@ -37,24 +37,20 @@ export function formatApiError(resp: {
 }
 
 // Both Studio tools use the same definitive wallet rejection as the website.
-export function insufficientCreditsResult(
-  webUrl: string | undefined,
-  estimate?: { credits: number; available_credits: number },
-): CallToolResult {
-  const billingUrl = webUrl
-    ? new URL("/pricing#add-on-credits", webUrl).href
-    : undefined;
+export function insufficientCreditsResult(estimate?: {
+  credits: number;
+  available_credits: number;
+}): CallToolResult {
   return {
     structuredContent: {
       ...estimate,
       status: "insufficient_credits",
       submitted: false,
-      ...(billingUrl ? { billing_url: billingUrl } : {}),
     },
     content: [
       {
         type: "text",
-        text: `Not enough credits to generate.${estimate ? ` Required: ${estimate.credits}. Available: ${estimate.available_credits}.` : ""} ${billingUrl ? `[Add credits](${billingUrl}) or contact your organization owner.` : "Contact your organization owner."}`,
+        text: `Not enough credits to generate.${estimate ? ` Required: ${estimate.credits}. Available: ${estimate.available_credits}.` : ""} Contact your organization owner.`,
       },
     ],
   };

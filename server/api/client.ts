@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { z } from "zod";
+import { formatApiError } from "./errors.js";
 
 export interface ClientAuthOptions {
   authorizedWorkspace?: { id: string; name: string };
@@ -43,6 +44,20 @@ export interface ApiResponse<T = unknown> {
     has_more?: boolean;
     next_cursor?: string;
   };
+}
+
+// Some tools read msg directly. Keep entitlement errors informational even
+// when the upstream API returns website-specific purchase instructions.
+async function readApiResponse<T>(res: Response): Promise<ApiResponse<T>> {
+  const response = (await res.json()) as ApiResponse<T>;
+  if (
+    response.code !== 0 &&
+    (response.msg_code === "INSUFFICIENT_CREDITS" ||
+      response.msg_code === "PROJECT_LIMIT_EXCEEDED")
+  ) {
+    response.msg = formatApiError(response);
+  }
+  return response;
 }
 
 export interface Project {
@@ -132,9 +147,7 @@ export class SoldyAPIClient {
       .object({ total_balance: z.number().int() })
       .safeParse(response.data);
     if (response.code !== 0 || !balance.success)
-      throw new Error(
-        "Could not verify the available credits. Retry the estimate.",
-      );
+      throw new Error("Could not verify the available credits.");
     return balance.data.total_balance;
   }
 
@@ -193,7 +206,7 @@ export class SoldyAPIClient {
         return this.cachedWorkspaceId;
       this.cachedWorkspaceId = null;
       throw new Error(
-        "Choose a workspace with list_workspaces and select_workspace before creating content",
+        "Choose a workspace with get_workspaces and select_workspace before creating content",
       );
     }
     if (this.cachedWorkspaceId) return this.cachedWorkspaceId;
@@ -284,7 +297,7 @@ export class SoldyAPIClient {
       throw new SoldyHttpError(method, path, res.status);
     }
 
-    return (await res.json()) as ApiResponse<T>;
+    return readApiResponse<T>(res);
   }
 
   async get<T>(
@@ -292,6 +305,28 @@ export class SoldyAPIClient {
     params?: Record<string, string>,
   ): Promise<ApiResponse<T>> {
     return this.request<T>("GET", path, { params });
+  }
+
+  /** The display endpoint returns raw JSON rather than the usual API envelope. */
+  async getGenerationDisplay(taskId: string, objectPath: string) {
+    const query = new URLSearchParams({
+      task_id: taskId,
+      object_path: objectPath,
+    });
+    const path = "/public/generation-media/display";
+    const response = await fetch(`${this.baseUrl}/api/v1${path}?${query}`, {
+      headers: await this.headers(),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (response.status === 401) await this.handleUnauthorized();
+    if (!response.ok) throw new SoldyHttpError("GET", path, response.status);
+    return z
+      .object({
+        display_url: z.string().url(),
+        variant: z.enum(["original", "watermarked"]),
+        expires_at: z.string().optional(),
+      })
+      .parse(await response.json());
   }
 
   async post<T>(
@@ -476,6 +511,6 @@ export class SoldyAPIClient {
       throw new Error(`Upload ${path}: HTTP ${res.status}`);
     }
 
-    return (await res.json()) as ApiResponse<T>;
+    return readApiResponse<T>(res);
   }
 }

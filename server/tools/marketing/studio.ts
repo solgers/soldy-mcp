@@ -3,9 +3,11 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SoldyAPIClient } from "../../api/client.js";
 import { createViewReader, mediaOrigins } from "../../ui/resources.js";
-import { MARKETING_MODELS, PARAM_DEFAULTS, RATIO_OPTIONS } from "./choices.js";
+import { PARAM_DEFAULTS, RATIO_OPTIONS } from "./choices.js";
 import { acceptsHook, selectedDurationRange } from "./hooks.js";
 import { marketingDurationPolicy, marketingInputs } from "./inputs.js";
+import { readMarketingModels } from "./models.js";
+import { marketingTemplatePrompt } from "./prompt.js";
 import type { PlannedTemplate } from "./register.js";
 import { renderMarketingStudio } from "./view.js";
 
@@ -62,7 +64,7 @@ export function registerMarketingStudio(
     {
       title: "Marketing Studio · Product ad",
       description:
-        "Open the inline editable Marketing Studio materials card once the user has selected a published ad template or there is a clear recommended template. Reuse the actual assets and roles from conversation, the proposed shot plan, and any explicit settings. A missing presenter is an editable slot. Browsing, brainstorming only, and unclear goals stay at their current step. Opens a creation card without creating a render or charging credits.",
+        "Open the inline editable Marketing Studio materials card once the user has selected a published ad template or there is a clear recommended template. Reuse the actual assets and roles from conversation and explicit settings. Default to the selected template prompt with its material references rebound to the selected assets. Do not invent a shot plan. Pass shot_plan only for an existing edited draft or a prompt explicitly requested by the user. A missing presenter is an editable slot. Browsing, brainstorming only, and unclear goals stay at their current step. Opens a creation card without creating a render or charging credits.",
       inputSchema: {
         marketing_template_id: z.string().min(1).max(160),
         ...marketingInputs,
@@ -87,9 +89,9 @@ export function registerMarketingStudio(
       _meta: cardMeta,
     },
     async (input) => {
-      const [list, registry] = await Promise.all([
+      const [list, models] = await Promise.all([
         catalog(),
-        client.get<{ id: string }[]>("/public/video/models").catch(() => null),
+        readMarketingModels(client),
       ]);
       if ("error" in list) throw new Error(list.error);
       const preset = list.items.find(
@@ -106,30 +108,12 @@ export function registerMarketingStudio(
         : selectedDurationRange(preset, hook?.id);
       const defaults = preset.defaults;
       const requested = input.settings?.model;
-      const presetModel = MARKETING_MODELS.find(
+      const presetModel = models.find(
         (m) => m.value === defaults?.model || m.id === defaults?.model,
-      );
-      const ids =
-        registry?.code === 0 && Array.isArray(registry.data)
-          ? registry.data.map((m) => m.id)
-          : null;
-      // A failed lookup still allows editing the preset with its existing model.
-      const available = ids
-        ? MARKETING_MODELS.filter((m) => ids.includes(m.id))
-        : MARKETING_MODELS.filter(
-            (m) => m.value === (presetModel?.value ?? PARAM_DEFAULTS.model),
-          );
-      const hasFlash = available.some((m) => m.id === "seedance-2.5-flash");
-      const models = available.filter(
-        (m) =>
-          !hasFlash ||
-          m.id !== "seedance-2.0" ||
-          requested === m.value ||
-          requested === m.id,
       );
       const model = requested
         ? models.find((m) => m.id === requested || m.value === requested)
-        : (models.find((m) => m === presetModel) ?? models[0]);
+        : (presetModel ?? models[0]);
       if (!model)
         throw Error(
           "The selected Marketing model is unavailable on this connection.",
@@ -146,7 +130,7 @@ export function registerMarketingStudio(
         throw Error(`${model.name} supports ${model.resolutions.join(", ")}.`);
       const resolution = model.resolutions.includes(preferredResolution)
         ? preferredResolution
-        : PARAM_DEFAULTS.resolution;
+        : model.resolutions[0];
       const minDuration = Math.ceil(range.minSeconds);
       const maxDuration = Math.floor(range.maxSeconds);
       if (minDuration > maxDuration)
@@ -167,23 +151,19 @@ export function registerMarketingStudio(
         throw new Error(
           `The requested duration of ${durationAdjustment.requested_seconds} seconds is outside the ${minDuration}–${maxDuration} seconds supported by ${preset.name} with the current selection. Choose another template or change the requested duration.`,
         );
-      // Recipe prompts can mention the recipe images by filename. Keep that text
-      // with its original assets when opening a fresh sample.
-      const useRecipePrompt =
-        input.products === undefined &&
-        input.presenters === undefined &&
-        !input.user_request;
+      const products = input.products ?? preset.example?.products ?? [];
+      const presenters = input.presenters ?? preset.example?.presenters ?? [];
       const configuration = {
         marketing_template_id: preset.marketing_template_id,
         module: preset.module,
         template_name: preset.name,
-        products: input.products ?? preset.example?.products ?? [],
-        presenters: input.presenters ?? preset.example?.presenters ?? [],
+        products,
+        presenters,
         ...(hook ? { hook } : {}),
         user_request: input.user_request,
         shot_plan:
           input.shot_plan ??
-          (useRecipePrompt ? (preset.example?.shot_plan ?? "") : ""),
+          marketingTemplatePrompt(preset.example, products, presenters),
         settings: {
           model: model.value,
           ratio:
@@ -200,6 +180,14 @@ export function registerMarketingStudio(
           can_browse_materials: true,
           can_generate: true,
           configuration,
+          inherited_fields: [
+            ...(input.products === undefined ? ["products"] : []),
+            ...(input.presenters === undefined ? ["presenters"] : []),
+            ...(input.shot_plan === undefined ? ["shot_plan"] : []),
+            ...["model", "ratio", "resolution", "duration"]
+              .filter((key) => !Object.keys(input.settings ?? {}).includes(key))
+              .map((key) => `settings.${key}`),
+          ],
           hook_preset_mismatch: hookMismatch,
           duration_policy: input.duration_policy,
           duration_adjustment: durationAdjustment,
@@ -213,7 +201,6 @@ export function registerMarketingStudio(
           ratios: RATIO_OPTIONS,
           resolutions: model.resolutions,
           models,
-          model_catalog_unavailable: ids === null,
           available_presenters: input.available_presenters,
         },
         content: [

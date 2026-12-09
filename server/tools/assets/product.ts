@@ -2,7 +2,6 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ApiResponse, SoldyAPIClient } from "../../api/client.js";
 import { formatApiError } from "../../api/errors.js";
-import { resolveLocalFilePath } from "../../api/files.js";
 
 type TextContent = { type: "text"; text: string };
 type ToolResult = { content: TextContent[]; isError?: boolean };
@@ -24,10 +23,6 @@ interface ProductExtraction {
     meta: Record<string, unknown>;
   };
   warnings: { code: string; failed_count: number }[];
-}
-
-interface MaterialUpload {
-  url?: string;
 }
 
 const PRODUCT_METADATA_SCHEMA = z
@@ -75,58 +70,17 @@ export function registerProductTools(
   server: McpServer,
   client: SoldyAPIClient,
 ): void {
-  if (client.supportsLocalFileUploads) {
-    server.tool(
-      "product_upload_images",
-      "Upload local product image files to Soldy object storage. This tool only uploads bytes and returns durable URLs; it does not parse or create a product. Preserve the returned order and pass the URLs to product_create, product_update, or a generation tool.",
-      {
-        file_paths: z
-          .array(z.string().min(1))
-          .min(1)
-          .max(9)
-          .describe(
-            "Local image paths visible to the MCP process. Relative paths and ~/... are supported. One to nine files.",
-          ),
-      },
-      {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: false,
-      },
-      async ({ file_paths }) => {
-        const uploaded = await Promise.all(
-          file_paths.map(async (rawPath) => {
-            const filePath = resolveLocalFilePath(rawPath);
-            const resp = await client.uploadFile<MaterialUpload>(
-              "/public/material",
-              filePath,
-            );
-            if (resp.code !== 0 || !resp.data?.url) {
-              throw new Error(
-                `Upload failed for ${rawPath}: ${formatApiError(resp)}`,
-              );
-            }
-            return { file_path: rawPath, url: resp.data.url };
-          }),
-        );
-        return jsonResult({
-          images: uploaded,
-          image_urls: uploaded.map((item) => item.url),
-        });
-      },
-    );
-  }
-
   server.tool(
-    "product_parse_url",
-    "Parse one public product-detail URL into a product draft. This is read/analysis only: it does not create a product object. Returns {product, warnings}. Review product.name, product.description and product.meta, then pass meta as metadata to product_create explicitly. A draft without images requires an upload before creation.",
+    "parse_product_url",
+    "Parse one public product-detail URL into a product draft. This is read/analysis only: it does not create a product object. Returns {product, warnings}. Review product.name, product.description and product.meta, then pass meta as metadata to create_product explicitly. A draft without images requires an upload before creation.",
     {
       product_url: z.string().url().describe("Public product-detail page URL."),
       workspace_id: z
         .string()
         .optional()
-        .describe("Workspace override. Defaults to the first workspace."),
+        .describe(
+          "Workspace override for local connections; OAuth uses its approved workspace.",
+        ),
     },
     {
       readOnlyHint: true,
@@ -151,9 +105,12 @@ export function registerProductTools(
     },
   );
 
+  // Library mutations need separate delegated permissions. URL analysis does not.
+  if (client.authorizedWorkspaceId) return;
+
   server.tool(
-    "product_create",
-    "Create one product-library object from explicit fields. Uploading and URL parsing are separate operations: pass accessible image URLs or draft fields from product_parse_url.",
+    "create_product",
+    "Create one product-library object from explicit fields. Uploading and URL parsing are separate operations: pass accessible image URLs or draft fields from parse_product_url.",
     {
       name: z.string().trim().min(1).describe("Product display name."),
       description: z.string().optional(),
@@ -161,7 +118,9 @@ export function registerProductTools(
       workspace_id: z
         .string()
         .optional()
-        .describe("Workspace override. Defaults to the first workspace."),
+        .describe(
+          "Workspace override for local connections; OAuth uses its approved workspace.",
+        ),
       image_urls: z
         .array(z.string().url())
         .optional()
@@ -192,7 +151,7 @@ export function registerProductTools(
   );
 
   server.tool(
-    "product_update",
+    "update_product",
     "Update one product-library object by ID. Only supplied, non-empty fields are merged by the Core API. When image_urls is supplied, it replaces the product's image media while preserving other media types.",
     {
       product_id: z.string().min(1),
@@ -227,7 +186,7 @@ export function registerProductTools(
   );
 
   server.tool(
-    "product_delete",
+    "delete_product",
     "Delete one user-owned product-library object by ID. This is destructive and also removes its project and brand associations; call only after the user has clearly requested deletion.",
     {
       product_id: z.string().min(1),

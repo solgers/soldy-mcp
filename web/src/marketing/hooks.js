@@ -161,7 +161,7 @@ function createMarketingHooks({ tool, getState, select }) {
     );
     byId("hook-retry").hidden = true;
     try {
-      const result = await tool("list_hook_presets", {
+      const result = await tool("get_hook_presets", {
         marketing_template_id: getState().marketing_template_id,
         limit: 24,
         page,

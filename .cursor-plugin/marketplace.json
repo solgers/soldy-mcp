@@ -1,0 +1,11 @@
+{
+  "name": "soldy",
+  "owner": { "name": "Soldy" },
+  "plugins": [
+    {
+      "name": "soldy",
+      "source": "./plugins/soldy",
+      "description": "Create product video ads, recreate reference clips and try new opening hooks with Soldy."
+    }
+  ]
+}

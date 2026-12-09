@@ -124,61 +124,61 @@ function group(tool: Tool) {
 }
 const purposes: Record<string, string> = {
   load_skill: "Read the Studio entry guide or a workflow reference",
-  list_marketing_templates:
+  get_marketing_templates:
     "List published ad templates, required assets and defaults",
-  show_marketing_presets:
+  open_marketing_presets:
     "Browse ad templates and open the selected template in the editor",
   open_marketing_studio:
     "Open the ad editor with the selected assets and settings",
-  quote_marketing_generation:
+  get_marketing_quote:
     "Validate the ad configuration and estimate its cost in credits",
-  generate_marketing_video: "Submit one ad with the approved settings",
-  get_marketing_generation: "Check an ad task, its cost and its result",
+  create_marketing_video: "Submit one ad with the approved settings",
+  open_marketing_result: "Check an ad task, its cost and its result",
   get_studio_generation_status:
     "Read a Marketing or Recast task status and result without opening a card",
-  list_marketing_generations: "Browse ad generation history by page",
-  list_hook_presets:
+  get_marketing_generations: "Browse ad generation history by page",
+  get_hook_presets:
     "List openings and their compatibility with the selected ad template",
-  show_hook_presets:
+  open_hook_presets:
     "Browse openings and open a compatible ad draft with the selected Hook",
-  show_recast_showcases:
+  open_recast_showcases:
     "Browse published Recast examples, three on the first page",
   open_recast_studio: "Open Recast Studio with the selected original and edits",
-  import_recast_video:
+  upload_recast_video:
     "Import an original from a chat attachment, a local file or an HTTPS video URL",
   get_recast_reference:
     "Check import progress and get the template ID when ready",
-  quote_recast_generation:
+  get_recast_quote:
     "Estimate the cost of remaking an original with the selected replacements",
-  generate_recast_video:
+  create_recast_video:
     "Submit one Recast with the approved settings and billing option",
-  get_recast_generation:
-    "Check a Recast task, its cost and its result by task ID",
-  list_studio_materials:
+  open_recast_result: "Check a Recast task, its cost and its result by task ID",
+  get_studio_materials:
     "Browse uploaded images or completed image generations by page",
-  upload_studio_material:
-    "Upload an image from a card and return its material reference",
-  product_upload_images:
-    "Upload local product images and return accessible image URLs",
-  product_parse_url:
+  parse_product_url:
     "Extract product details and media from a product page without creating a library entry",
-  product_create: "Create a reusable product in the library",
-  product_update: "Update an existing library product",
-  product_delete: "Delete a library product",
-  avatar_search:
+  create_product: "Create a reusable product in the library",
+  update_product: "Update an existing library product",
+  delete_product: "Delete a library product",
+  upload_studio_material:
+    "Internal card file transfer; not exposed to the model",
+  upload_ticket: "Request a short-lived signed PUT URL for a local file",
+  upload_complete: "Verify uploaded bytes and save a workspace material",
+  upload_material:
+    "Upload a user material and return its workspace reference without generation",
+  get_avatars:
     "Find presenters by search or ID and return their generation references",
-  avatar_upload: "Upload a local presenter image and create a user Avatar",
-  list_workspaces: "List workspaces available in the authorized organization",
+  create_avatar: "Upload a local presenter image and create a user Avatar",
+  get_workspaces: "List workspaces available in the authorized organization",
   select_workspace: "Select a workspace within the authorized organization",
-  image_generate: "Submit an image generation that may spend credits",
-  video_generate: "Submit a video generation that may spend credits",
-  list_quick_models: "List available models and parameters by media type",
-  get_quick_task: "Read a task status and show its result",
-  list_quick_tasks: "Browse generation history by media type and page",
+  create_image: "Submit an image generation that may spend credits",
+  create_video: "Submit a video generation that may spend credits",
+  get_quick_models: "List available models and parameters by media type",
+  open_quick_result: "Read a task status and show its result",
+  get_quick_tasks: "Browse tasks, read one task or include its retry attempts",
   retry_quick_task:
     "Retry an eligible terminal task, which may spend additional credits",
   delete_quick_task: "Soft-delete a terminal task record",
-  get_quick_task_lineage: "Read the attempts in a task’s retry history",
 };
 const lines = [
   "# Soldy MCP tool catalog",
@@ -191,9 +191,9 @@ const lines = [
   "| --- | ---: |",
   ...catalogs.map((c) => `| ${c.name} | ${c.tools.length} |`),
   "",
-  "HTTP connections use OAuth. Only local stdio connections can upload files by local path. A workspace-bound connection requires reauthorization to switch workspaces.",
+  "HTTP connections use OAuth. Only local stdio accepts local_path directly; compatible hosts may forward local attachments through file on remote connections. A workspace-bound connection requires reauthorization to switch workspaces.",
   "",
-  "Cards and agents share estimation, generation and status tools. Only cards can call `upload_studio_material`. Each tool lists the connection modes that expose it.",
+  "Cards and agents share estimation, generation and status tools. Agents use `upload_material` for attachments, URLs and local stdio files. Studio cards retain their app-only `upload_studio_material` file transport. Each tool lists the connection modes that expose it.",
 ];
 for (const category of [
   "Marketing Studio and Hooks",
@@ -249,21 +249,23 @@ lines.push(
   "",
   "| Retired tool | Replacement |",
   "| --- | --- |",
-  "| `seedance_generate` | `quote_marketing_generation` → `generate_marketing_video` |",
-  "| `plan_video_ad` | Look up the required templates, Hooks and assets individually. Use `show_marketing_presets` for the picker. |",
-  "| `estimate_marketing_generation` | `quote_marketing_generation` validates the configuration and returns a credit estimate |",
-  "| `get_seedance_task`, `get_seedance_share_link` | `get_marketing_generation` returns the status, result and share link |",
-  "| `submit_recast_generation` | Pass the approved configuration to `generate_recast_video` |",
+  "| `upload_product_images` / `product_upload_images` | Call `upload_material` once per image and retain the returned references in input order |",
+  "| `upload_studio_image` / `import_studio_image` | `upload_material` with a host file, HTTPS URL or local stdio path |",
+  "| `seedance_generate` | `get_marketing_quote` → `create_marketing_video` |",
+  "| `plan_video_ad` | Look up the required templates, Hooks and assets individually. Use `open_marketing_presets` for the picker. |",
+  "| `estimate_marketing_generation` | `get_marketing_quote` validates the configuration and returns a credit estimate |",
+  "| `get_seedance_task`, `get_seedance_share_link` | `open_marketing_result` returns the status, result and share link |",
+  "| `submit_recast_generation` | Pass the approved configuration to `create_recast_video` |",
   "| `preview_credit_confirmation` | Show the actual estimate and wait for approval |",
-  "| `list_video_ad_templates`, `list_video_ad_hooks`, `list_seedance_history` | Use `list_marketing_templates`, `list_hook_presets`, `list_marketing_generations` |",
-  "| `import_recast_showcase` | Use `import_recast_video` for a supplied original. For a published showcase, use its template ID directly. |",
-  "| `image_list_models`, `video_list_models` | `list_quick_models` with `media_type` |",
-  "| `image_get_task`, `video_get_task` | `get_quick_task` with `media_type` |",
-  "| `image_list_tasks`, `video_list_tasks` | `list_quick_tasks` with `media_type` |",
+  "| `list_video_ad_templates`, `list_video_ad_hooks`, `list_seedance_history` | Use `get_marketing_templates`, `get_hook_presets`, `get_marketing_generations` |",
+  "| `import_recast_showcase` | Use `upload_recast_video` for a supplied original. For a published showcase, use its template ID directly. |",
+  "| `image_list_models`, `video_list_models` | `get_quick_models` with `media_type` |",
+  "| `image_get_task`, `video_get_task` | `open_quick_result` with `media_type` |",
+  "| `image_list_tasks`, `video_list_tasks` | `get_quick_tasks` with `media_type` |",
   "| `image_retry_task`, `video_retry_task` | `retry_quick_task` with `media_type` |",
   "| `image_delete_task`, `video_delete_task` | `delete_quick_task` with `media_type` |",
-  "| `image_get_lineage`, `video_get_lineage` | `get_quick_task_lineage` with `media_type` |",
-  "| `avatar_select` | `avatar_search({avatar_id})` looks up the exact Avatar. Search results also include material references. |",
+  "| `image_get_lineage`, `video_get_lineage`, `get_quick_task_lineage` | `get_quick_tasks` with `media_type`, `task_id` and `include_attempts=true` |",
+  "| `avatar_select` | `get_avatars({avatar_id})` looks up the exact Avatar. Search results also include material references. |",
   "",
   "Quick generation, task history, retries, deletion, lineage and product and Avatar management remain available. Clients using a retired name must update to its replacement and reconnect.",
   "",

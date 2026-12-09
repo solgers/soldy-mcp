@@ -1,7 +1,16 @@
 {
   "name": "@soldy_ai/mcp",
   "version": "0.8.5",
-  "description": "Soldy AI MCP Server \u2014 video ad generation via Claude Desktop, Cursor, Claude Code",
+  "description": "Official Soldy MCP server for creating product video ads, remaking reference videos, and generating images and videos from your AI assistant.",
+  "homepage": "https://soldy.ai/mcp",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "video-generation",
+    "image-generation",
+    "video-ads"
+  ],
   "type": "module",
   "bin": {
     "mcp": "./dist/index.js",

@@ -52,7 +52,6 @@ function createRecastEditor(
   callTool,
   followUp,
   getCapabilities,
-  downloadHost,
 ) {
   const byId = (id) => document.getElementById(id);
   const picker = byId("picker"),
@@ -123,12 +122,12 @@ function createRecastEditor(
   async function callRecastTool(name, args) {
     const value = await callTool(name, args);
     if (
-      name === "quote_recast_generation" ||
+      name === "get_recast_quote" ||
       value.status === "free_trial_unavailable"
     )
       showTrial(value.free_trial);
     if (
-      name === "quote_recast_generation" &&
+      name === "get_recast_quote" &&
       value.settings &&
       recastMentionKeys(args.user_input).length
     ) {
@@ -334,7 +333,6 @@ function createRecastEditor(
       sync,
       followUp,
       callTool: callRecastTool,
-      downloadHost,
       canGenerate: () => getCapabilities().can_generate,
       validate() {
         if (item.restriction) return item.restriction;
@@ -349,14 +347,14 @@ function createRecastEditor(
         return "";
       },
       tools: {
-        quote: "quote_recast_generation",
+        quote: "get_recast_quote",
         submitArgs: (configuration) => ({
           ...configuration,
           request_id: crypto.randomUUID(),
         }),
         quoteArgs: (configuration) => configuration,
-        submit: "generate_recast_video",
-        status: "get_recast_generation",
+        submit: "create_recast_video",
+        status: "open_recast_result",
       },
     });
     controller.refresh();

@@ -212,13 +212,13 @@ p{margin:4px 0}#status:empty{display:none}
      return;
    }
    if (taskId && taskId !== data.task_id) return;
-   const sourceTool = data.status_tool ?? (data.share_url && /^sdtask_/.test(data.task_id) ? 'get_marketing_generation' : data.project_url && data.task_id === data.id ? 'get_recast_generation' : undefined);
-   const quick = sourceTool === 'get_quick_task' && ['video','image'].includes(data.kind);
-   if (!taskId && (quick || ['get_marketing_generation','get_recast_generation'].includes(sourceTool)) && typeof data.task_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(data.task_id)) {
+   const sourceTool = data.status_tool ?? (data.share_url && /^sdtask_/.test(data.task_id) ? 'open_marketing_result' : data.project_url && data.task_id === data.id ? 'open_recast_result' : undefined);
+   const quick = sourceTool === 'open_quick_result' && ['video','image'].includes(data.kind);
+   if (!taskId && (quick || ['open_marketing_result','open_recast_result'].includes(sourceTool)) && typeof data.task_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(data.task_id)) {
      taskId=data.task_id; statusTool=sourceTool;
      taskArgs=quick ? {task_id:taskId,media_type:data.kind} : {task_id:taskId};
      document.querySelector('section').classList.add('generation-panel');
-     document.getElementById('studio-name').textContent = quick ? 'Quick Generator' : sourceTool === 'get_recast_generation' ? 'Recast / Video generation' : 'Marketing / Ad generation';
+     document.getElementById('studio-name').textContent = quick ? 'Quick Generator' : sourceTool === 'open_recast_result' ? 'Recast / Video generation' : 'Marketing / Ad generation';
      document.getElementById('studio-heading').hidden = false;
    }
    if (!taskId && active.has(data.status)) {
@@ -259,7 +259,18 @@ p{margin:4px 0}#status:empty{display:none}
      else {tag.alt=title;tag.loading=i===0?'eager':'lazy';}
      tag.addEventListener('error',()=>{tag.hidden=true;const msg=document.createElement('p');msg.textContent='Preview unavailable.';tag.replaceWith(msg);});
      tag.src=url;
-     const download=typeof SoldyDownload!=='undefined'&&SoldyDownload.control(url,isVideo?'video':'image',i,data.task_id,downloadHost);
+     const renewal=statusTool==='open_marketing_result' && data.media_variant==='original' ? {
+       expiresAt:data.media_expires_at,
+       async read() {
+         const result=!hostCapabilities.serverTools && window.openai?.callTool
+           ? await window.openai.callTool(statusTool,taskArgs)
+           : await downloadHost.call('tools/call',{name:statusTool,arguments:taskArgs});
+         const fresh=result?.structuredContent;
+         if(result?.isError || fresh?.task_id!==taskId || fresh.status!=='succeeded' || fresh.media_variant!=='original' || !safe(fresh.urls?.[i])) throw new Error('Could not renew download');
+         return {url:fresh.urls[i],expiresAt:fresh.media_expires_at};
+       },
+     } : undefined;
+     const download=typeof SoldyDownload!=='undefined'&&SoldyDownload.control(url,isVideo?'video':'image',i,data.task_id,downloadHost,renewal);
      figure.append(tag);
      if(download) figure.append(download);
      media.append(figure);

@@ -51,6 +51,8 @@ try {
     "references/marketing.md",
     "references/recast.md",
     "references/hooks.md",
+    "references/material.md",
+    "references/quick.md",
   ]) {
     const result = await client.callTool({
       name: "load_skill",

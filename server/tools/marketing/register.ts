@@ -32,7 +32,7 @@ import { registerMarketingStudio } from "./studio.js";
 // `_SeedanceGenerateVideoReq` + `seedanceAllowedModules` in
 //   internal/transport/rest/project/seedance_direct.go
 // and the published template rows behind GET /public/marketing/templates,
-// which `list_marketing_templates` reads live — the web composer
+// which `get_marketing_templates` reads live — the web composer
 // (services/web/lib/generator/marketing-studio-template-mapper.ts) builds its
 // preset wall from exactly the same rows.
 // ---------------------------------------------------------------------------
@@ -43,6 +43,7 @@ interface MarketingTemplateRow {
   id: string;
   template_key: string;
   template_name?: string;
+  icon_url?: string;
   template_description?: string;
   category?: string;
   video_order?: number;
@@ -66,6 +67,7 @@ export interface PlannedTemplate {
   marketing_template_id: string;
   template_key: string;
   name: string;
+  icon_url?: string;
   description: string;
   category?: string;
   module?: string;
@@ -147,31 +149,16 @@ function staticTemplateFor(module: string | undefined) {
   ].find((t) => t.value === trimmed);
 }
 
-/**
- * Collapse the published template rows into one entry per `template_key` (the
- * web preset wall groups the same way — extra rows are alternate preview
- * videos of the same preset, not separate templates).
- */
+/** Keep every published showcase: each row owns a distinct recipe. */
 function toPlannedTemplates(rows: MarketingTemplateRow[]): PlannedTemplate[] {
-  const byKey = new Map<string, MarketingTemplateRow>();
-  for (const row of rows) {
-    const key = row.template_key?.trim();
-    if (!key) continue;
-    const current = byKey.get(key);
-    if (!current || (row.video_order ?? 0) < (current.video_order ?? 0)) {
-      byKey.set(key, row);
-    }
-  }
-
-  // Same ordering as the web preset wall: display_order, then name.
-  const ordered = [...byKey.values()].sort((a, b) => {
-    const orderA = a.display_order ?? Number.MAX_SAFE_INTEGER;
-    const orderB = b.display_order ?? Number.MAX_SAFE_INTEGER;
-    if (orderA !== orderB) return orderA - orderB;
-    return (a.template_name ?? a.template_key).localeCompare(
-      b.template_name ?? b.template_key,
+  const ordered = rows
+    .filter((row) => row.template_key?.trim())
+    .sort(
+      (a, b) =>
+        (a.display_order ?? 0) - (b.display_order ?? 0) ||
+        a.template_key.localeCompare(b.template_key) ||
+        (a.video_order ?? 0) - (b.video_order ?? 0),
     );
-  });
 
   const planned: PlannedTemplate[] = [];
   for (const row of ordered) {
@@ -182,6 +169,7 @@ function toPlannedTemplates(rows: MarketingTemplateRow[]): PlannedTemplate[] {
     planned.push({
       marketing_template_id: row.id,
       template_key: row.template_key,
+      icon_url: row.icon_url,
       name: row.template_name?.trim() || meta?.name || row.template_key,
       description: row.template_description?.trim() || meta?.description || "",
       category: row.category,
@@ -226,12 +214,17 @@ export function registerMarketingTools(
     { items: PlannedTemplate[] } | { error: string }
   > {
     try {
-      const resp = await client.get<MarketingTemplateRow[]>(
-        "/public/marketing/templates",
-        { page: "1", page_size: "100" },
-      );
-      if (resp.code !== 0) return { error: formatApiError(resp) };
-      return { items: toPlannedTemplates(resp.data ?? []) };
+      const rows: MarketingTemplateRow[] = [];
+      for (let page = 1; ; page++) {
+        const resp = await client.get<MarketingTemplateRow[]>(
+          "/public/marketing/templates",
+          { page: String(page), page_size: "100" },
+        );
+        if (resp.code !== 0) return { error: formatApiError(resp) };
+        rows.push(...(resp.data ?? []));
+        if (page >= (resp.page?.total_page ?? 1)) break;
+      }
+      return { items: toPlannedTemplates(rows) };
     } catch (e: unknown) {
       return { error: String(e) };
     }
@@ -255,6 +248,7 @@ export function registerMarketingTools(
   async function fetchHooks(
     pageSize: number,
     page = 1,
+    category?: string,
   ): Promise<
     { presets: HookTemplateRow[]; user: HookTemplateRow[] } | { error: string }
   > {
@@ -263,6 +257,7 @@ export function registerMarketingTools(
         client.get<HookTemplateRow[]>("/public/hook-templates/presets", {
           page: String(page),
           page_size: String(pageSize),
+          ...(category ? { category } : {}),
         }),
         fetchUserHooks(page, pageSize),
       ]);
@@ -277,11 +272,11 @@ export function registerMarketingTools(
   }
 
   server.registerTool(
-    "list_marketing_templates",
+    "get_marketing_templates",
     {
       title: "Marketing templates",
       description:
-        "Read published Marketing Studio ad templates, preview URLs, required product/presenter assets, compatible Hook rules and default settings. Returns data for planning and workflow orchestration. Use show_marketing_presets when the user wants an interactive template picker. Does not submit generation.",
+        "Read published Marketing Studio ad templates, preview URLs, required product/presenter assets, compatible Hook rules and default settings. Returns data for planning and workflow orchestration. Use open_marketing_presets when the user wants an interactive template picker. Does not submit generation.",
       inputSchema: {},
       _meta: appAndModel,
       annotations: {
@@ -305,8 +300,8 @@ export function registerMarketingTools(
   registerMarketingGeneration(server, client, webUrl, fetchPublishedTemplates);
   registerHookPresets(server, fetchHooks, webUrl);
   const hooksTool = server.tool(
-    "list_hook_presets",
-    "Read opening Hook presets and user Hooks, including previews and public display copy. Pass marketing_template_id for compatibility and duration limits. For a browse-all picker, set include_incompatible to keep the full page and annotate compatibility; workflows can omit it for a compatible-only query. Use show_hook_presets for the standalone interactive catalog.",
+    "get_hook_presets",
+    "Read opening Hook presets and user Hooks, including previews and public display copy. Pass marketing_template_id for compatibility and duration limits. For a browse-all picker, set include_incompatible to keep the full page and annotate compatibility; workflows can omit it for a compatible-only query. Use open_hook_presets for the standalone interactive catalog.",
     {
       marketing_template_id: z.string().min(1).optional(),
       include_incompatible: z.boolean().optional(),
@@ -407,8 +402,8 @@ export function registerMarketingTools(
 
   if (client.authorizedWorkspaceId) return;
   const historyTool = server.tool(
-    "list_marketing_generations",
-    "List Marketing Studio ad generation history, with pagination and optional status, project and Hook filters. Returns task IDs and share links. Use get_marketing_generation for a task result; browsing never resubmits it.",
+    "get_marketing_generations",
+    "List Marketing Studio ad generation history, with pagination and optional status, project and Hook filters. Returns task IDs and share links. Use open_marketing_result for a task result; browsing never resubmits it.",
     {
       page: z.number().int().optional(),
       page_size: z.number().int().optional(),

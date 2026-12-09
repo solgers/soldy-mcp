@@ -12,7 +12,6 @@
   let canSyncContext = false;
   let canMessage = false;
   let hostCallsTools = false;
-  let hostCapabilities = {};
   let studioCapabilities = {};
   const canCall = () => Boolean(hostCallsTools || window.openai?.callTool);
   async function callTool(name, args) {
@@ -81,11 +80,11 @@
       can_browse_materials:
         studioCapabilities.can_browse_materials && canCall(),
     }),
-    { call: request, capabilities: () => hostCapabilities },
   );
   const browser = createTemplateBrowser({
     section: document.getElementById("picker"),
     grid: gallery,
+    showCaptions: false,
     tabs: [
       ["explore", "Explore"],
       ["trending", "Trending"],
@@ -108,8 +107,11 @@
     async fetchPage(tab, page) {
       if (!canCall())
         throw Error("Use “View more” to browse the full catalog.");
-      const result = await callTool("read_recast_showcase_page", {
-        catalog_type: tab,
+      const result = await callTool("get_recast_showcase_page", {
+        catalog_type: tab === "trending" ? "trending" : "explore",
+        ...(tab.startsWith("category:")
+          ? { source_category: tab.slice(9) }
+          : {}),
         page,
       });
       return {
@@ -141,6 +143,11 @@
     if (entryKey === key) return;
     entryKey = key;
     document.getElementById("picker").hidden = false;
+    browser.setTabs([
+      ["explore", "Explore"],
+      ...(result.categories || []).map((name) => ["category:" + name, name]),
+      ["trending", "Trending"],
+    ]);
     browser.start(result.catalog_type || "explore", {
       items: result.showcases,
       page: result.page.page_index,
@@ -205,8 +212,13 @@
     if (entry) {
       pending.delete(message.id);
       clearTimeout(entry.timeout);
-      if (message.error) entry.reject(new Error(message.error.message));
-      else {
+      if (message.error) {
+        entry.reject(
+          Object.assign(new Error(message.error.message), {
+            code: message.error.code,
+          }),
+        );
+      } else {
         hostOrigin = event.origin;
         entry.resolve(message.result);
       }
@@ -225,7 +237,6 @@
   })
     .then((result) => {
       notify("ui/notifications/initialized", {});
-      hostCapabilities = result?.hostCapabilities || {};
       canSyncContext = Boolean(result?.hostCapabilities?.updateModelContext);
       canMessage = Boolean(result?.hostCapabilities?.message?.text);
       hostCallsTools = Boolean(result?.hostCapabilities?.serverTools);

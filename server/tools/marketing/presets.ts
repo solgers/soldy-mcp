@@ -4,6 +4,19 @@ import { z } from "zod";
 import { marketingDurationPolicy, marketingInputs } from "./inputs.js";
 import type { PlannedTemplate } from "./register.js";
 
+export function groupMarketingTemplates(items: PlannedTemplate[]) {
+  const groups = new Map<string, PlannedTemplate[]>();
+  for (const item of items) {
+    const group = groups.get(item.template_key) ?? [];
+    group.push(item);
+    groups.set(item.template_key, group);
+  }
+  return [...groups.values()].map((showcases) => ({
+    ...showcases[0],
+    showcases,
+  }));
+}
+
 export function registerMarketingPresets(
   server: McpServer,
   catalog: () => Promise<{ items: PlannedTemplate[] } | { error: string }>,
@@ -11,11 +24,11 @@ export function registerMarketingPresets(
 ) {
   const uri = "ui://soldy/marketing-studio.html";
   server.registerTool(
-    "show_marketing_presets",
+    "open_marketing_presets",
     {
       title: "Marketing Studio · Ad templates",
       description:
-        "Each call returns an interactive Marketing ad-template picker in the conversation. Call once when the user wants to browse, reopen or change published ad templates. The picker initially shows three samples in catalog order. Browse categories and scroll for more in the same card. Selecting a template opens its Marketing creation panel with the existing product, presenter, Hook, requirements and settings. The gallery stays unfiltered, and Hook compatibility is checked after selection. Use list_marketing_templates for lookup, matching or workflow data. Use open_marketing_studio for an already selected template. Browsing and selecting never starts generation or spends credits.",
+        "Each call returns an interactive Marketing ad-template picker in the conversation. Call once when the user wants to browse, reopen or change published ad templates. The picker initially shows three template groups in catalog order, with every published showcase selectable inside its group. Browse categories and scroll for more in the same card. Selecting a template opens its Marketing creation panel with the existing product, presenter, Hook, requirements and settings. The gallery stays unfiltered, and Hook compatibility is checked after selection. Use get_marketing_templates for lookup, matching or workflow data. Use open_marketing_studio for an already selected template. Browsing and selecting never starts generation or spends credits.",
       inputSchema: {
         ...marketingInputs,
         page: z.number().int().min(1).max(100).default(1),
@@ -47,14 +60,9 @@ export function registerMarketingPresets(
     }) => {
       const response = await catalog();
       if ("error" in response) throw Error(response.error);
-      // Switching style inside a draft also preserves cleared fields.
-      if (selected_template_id) {
-        configuration.products ??= [];
-        configuration.presenters ??= [];
-        configuration.shot_plan ??= "";
-      }
-      const templates = response.items.slice((page - 1) * 3, page * 3);
-      const has_next = page * 3 < response.items.length;
+      const groups = groupMarketingTemplates(response.items);
+      const templates = groups.slice((page - 1) * 3, page * 3);
+      const has_next = page * 3 < groups.length;
       const studio_url = new URL("/app/video-ads", webUrl).href;
       return {
         structuredContent: {

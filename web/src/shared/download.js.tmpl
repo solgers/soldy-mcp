@@ -21,9 +21,10 @@ const SoldyDownload = (() => {
     });
   }
 
-  function control(value, kind, index, taskId, host) {
+  function control(value, kind, index, taskId, host, renewal) {
     if (typeof value !== "string" || !URL.canParse(value)) return;
-    const url = new URL(value);
+    let url = new URL(value);
+    let expiresAt = renewal?.expiresAt;
     if (!origins.includes(url.origin) || url.username || url.password) return;
 
     const wrapper = document.createElement("div");
@@ -53,10 +54,25 @@ const SoldyDownload = (() => {
       status.textContent = "";
       try {
         const useHost = Boolean(host?.capabilities().downloadFile);
-        const response = await fetch(url, {
-          credentials: "omit",
-          redirect: "error",
-        });
+        let renewed = false;
+        async function renew() {
+          const next = await renewal.read();
+          const candidate = new URL(next.url);
+          if (!origins.includes(candidate.origin) || candidate.username || candidate.password) {
+            throw new Error("Invalid media URL");
+          }
+          url = candidate;
+          expiresAt = next.expiresAt;
+          renewed = true;
+        }
+        if (renewal && Date.parse(expiresAt) <= Date.now() + 5000) await renew();
+        const read = () => fetch(url, { credentials: "omit", redirect: "error" });
+        let response = await read();
+        if (response.status === 403 && renewal && !renewed) {
+          await response.body?.cancel();
+          await renew();
+          response = await read();
+        }
         if (!response.ok) throw new Error("Media unavailable");
         if (useHost && Number(response.headers.get("content-length")) > hostFileLimit) {
           await response.body?.cancel();

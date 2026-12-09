@@ -11,49 +11,50 @@ export type Usage = (
 // Only registered, known tool names may leave the server. Never send arbitrary RPC names or arguments.
 const groups = {
   marketing: [
-    "list_marketing_templates",
-    "show_marketing_presets",
+    "get_marketing_templates",
+    "open_marketing_presets",
     "open_marketing_studio",
-    "quote_marketing_generation",
-    "generate_marketing_video",
-    "get_marketing_generation",
-    "list_marketing_generations",
+    "get_marketing_quote",
+    "create_marketing_video",
+    "open_marketing_result",
+    "get_marketing_generations",
   ],
   recast: [
-    "show_recast_showcases",
-    "read_recast_showcase_page",
-    "import_recast_video",
+    "open_recast_showcases",
+    "get_recast_showcase_page",
+    "upload_recast_video",
     "get_recast_reference",
     "open_recast_studio",
-    "quote_recast_generation",
-    "generate_recast_video",
-    "get_recast_generation",
+    "get_recast_quote",
+    "create_recast_video",
+    "open_recast_result",
   ],
-  hooks: ["list_hook_presets", "show_hook_presets"],
+  hooks: ["get_hook_presets", "open_hook_presets"],
   quick: [
-    "list_quick_models",
-    "image_generate",
-    "video_generate",
-    "get_quick_task",
-    "get_quick_task_lineage",
-    "list_quick_tasks",
+    "get_quick_models",
+    "create_image",
+    "create_video",
+    "open_quick_result",
+    "get_quick_tasks",
     "retry_quick_task",
     "delete_quick_task",
   ],
   shared: [
     "load_skill",
-    "list_workspaces",
+    "get_workspaces",
     "select_workspace",
-    "upload_studio_material",
-    "list_studio_materials",
+    "get_studio_materials",
     "get_studio_generation_status",
-    "avatar_search",
-    "avatar_upload",
-    "product_upload_images",
-    "product_parse_url",
-    "product_create",
-    "product_update",
-    "product_delete",
+    "get_avatars",
+    "upload_material",
+    "upload_ticket",
+    "upload_complete",
+    "upload_studio_material",
+    "create_avatar",
+    "parse_product_url",
+    "create_product",
+    "update_product",
+    "delete_product",
   ],
 };
 const studios = new Map(
@@ -81,13 +82,13 @@ export function toolUsage(name: unknown, input: unknown) {
   )
     studio = args.studio;
   const kind =
-    /^(?:get_(?:marketing_generation|recast_generation|recast_reference|studio_generation_status|quick_task)|read_recast_showcase_page)/.test(
+    /^(?:get_(?:recast_reference|studio_generation_status|quick_tasks)|get_recast_showcase_page|open_(?:marketing|recast|quick)_result)/.test(
       name,
     )
       ? "readback"
-      : name.startsWith("quote_")
+      : /^get_(marketing|recast)_quote$/.test(name)
         ? "estimate"
-        : /^(generate_(marketing|recast)_video|image_generate|video_generate|retry_quick_task)$/.test(
+        : /^(create_(marketing|recast)_video|create_image|create_video|retry_quick_task)$/.test(
               name,
             )
           ? "generate"

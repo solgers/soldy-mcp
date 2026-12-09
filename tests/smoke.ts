@@ -115,58 +115,52 @@ try {
 
   // ---- Quick Generator ---------------------------------
 
-  await runner.step(
-    "list_quick_models (video) (unified registry)",
-    async () => {
-      const text = await call("list_quick_models", { media_type: "video" });
-      if (!text.includes("seedance-2.0") || !text.includes("kling-2.6")) {
-        throw new Error(
-          `list_quick_models (video) registry drift: ${text.slice(0, 300)}`,
-        );
-      }
-    },
-  );
-  await runner.step(
-    "list_quick_models (image) (unified registry)",
-    async () => {
-      const text = await call("list_quick_models", { media_type: "image" });
-      if (!text.includes("gpt-image-2") || !text.includes("gemini")) {
-        throw new Error(
-          `list_quick_models (image) registry drift: ${text.slice(0, 300)}`,
-        );
-      }
-    },
-  );
-  await runner.step("list_quick_tasks (video)", async () => {
-    await call("list_quick_tasks", {
+  await runner.step("get_quick_models (video) (unified registry)", async () => {
+    const text = await call("get_quick_models", { media_type: "video" });
+    if (!text.includes("seedance-2.0") || !text.includes("kling-2.6")) {
+      throw new Error(
+        `get_quick_models (video) registry drift: ${text.slice(0, 300)}`,
+      );
+    }
+  });
+  await runner.step("get_quick_models (image) (unified registry)", async () => {
+    const text = await call("get_quick_models", { media_type: "image" });
+    if (!text.includes("gpt-image-2") || !text.includes("gemini")) {
+      throw new Error(
+        `get_quick_models (image) registry drift: ${text.slice(0, 300)}`,
+      );
+    }
+  });
+  await runner.step("get_quick_tasks (video)", async () => {
+    await call("get_quick_tasks", {
       media_type: "video",
       page: 1,
       page_size: 5,
     });
   });
-  await runner.step("list_quick_tasks (image)", async () => {
-    await call("list_quick_tasks", {
+  await runner.step("get_quick_tasks (image)", async () => {
+    await call("get_quick_tasks", {
       media_type: "image",
       page: 1,
       page_size: 5,
     });
   });
   runner.skip(
-    "video_generate",
+    "create_video",
     'spends credits + takes minutes — manual: { model: "kling-2.6", mode: "text_to_video", prompt: "...", parameters: { duration: 5 } }',
   );
   runner.skip(
-    "image_generate",
+    "create_image",
     'spends credits + takes minutes — manual: { model: "gpt-image-2", mode: "text_to_image", prompt: "...", parameters: { image_size: "square_hd" } }',
   );
 
   // ---- Marketing Studio (read-only discovery) ---------------------------
-  await runner.step("list_marketing_generations", async () => {
-    await call("list_marketing_generations", { page: 1, page_size: 5 });
+  await runner.step("get_marketing_generations", async () => {
+    await call("get_marketing_generations", { page: 1, page_size: 5 });
   });
-  await runner.step("list_marketing_templates", async () => {
+  await runner.step("get_marketing_templates", async () => {
     const parsed: unknown = JSON.parse(
-      await call("list_marketing_templates", {}),
+      await call("get_marketing_templates", {}),
     );
     if (!isRecord(parsed) || !Array.isArray(parsed.items))
       throw new Error("Template catalog missing items");
@@ -179,39 +173,37 @@ try {
         throw new Error("Published template missing ID or duration rules");
     }
   });
-  await runner.step("list_hook_presets", async () => {
+  await runner.step("get_hook_presets", async () => {
     const parsed: unknown = JSON.parse(
-      await call("list_hook_presets", { limit: 5 }),
+      await call("get_hook_presets", { limit: 5 }),
     );
     if (!isRecord(parsed) || !Array.isArray(parsed.presets))
       throw new Error("Hook catalog missing presets");
   });
   runner.skip(
-    "generate_marketing_video",
+    "create_marketing_video",
     "Requires explicit approval of the displayed estimate; verified with fixture API in mcp-marketing-studio.",
   );
 
   // ---- Avatar Library (avatar_*) ----------------------------------------
 
-  await runner.step("avatar_search (read-only)", async () => {
-    const text = await call("avatar_search", { limit: 5 });
+  await runner.step("get_avatars (read-only)", async () => {
+    const text = await call("get_avatars", { limit: 5 });
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
-      throw new Error(
-        `avatar_search did not return JSON: ${text.slice(0, 120)}`,
-      );
+      throw new Error(`get_avatars did not return JSON: ${text.slice(0, 120)}`);
     }
     if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
-      throw new Error("avatar_search did not return an items array");
+      throw new Error("get_avatars did not return an items array");
     }
     const avatar = parsed.items.find(
       (item: unknown) => isRecord(item) && isRecord(item.reference),
     );
     if (isRecord(avatar) && typeof avatar.id === "string") {
       const exact = JSON.parse(
-        await call("avatar_search", { avatar_id: avatar.id }),
+        await call("get_avatars", { avatar_id: avatar.id }),
       );
       if (
         !isRecord(exact) ||
@@ -224,23 +216,23 @@ try {
     }
   });
   runner.skip(
-    "avatar_upload",
+    "create_avatar",
     'mutates the avatar library — manual: { file_path: "/path/to/avatar.png" }',
   );
 
   // ---- Product Library (product_*) --------------------------------------
 
   runner.skip(
-    "product_upload_images",
-    'uploads bytes to object storage — manual: { file_paths: ["/path/to/product.png"] }',
+    "upload_material",
+    'uploads bytes to object storage — manual: { local_path: "/path/to/product.png", media_type: "image" }',
   );
   runner.skip(
-    "product_parse_url",
+    "parse_product_url",
     'runs a VLM DirectToolCall (may spend credits) — manual: { product_url: "https://..." }',
   );
   runner.skip(
-    "product_create / product_update / product_delete",
-    'mutate the product library — manual: product_create({ name: "..." }) then update/delete by id',
+    "create_product / update_product / delete_product",
+    'mutate the product library — manual: create_product({ name: "..." }) then update/delete by id',
   );
 } finally {
   runner.printSummary();

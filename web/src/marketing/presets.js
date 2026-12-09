@@ -59,6 +59,7 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
       ["commercial", "Commercial"],
     ],
     select,
+    examples: (preset) => preset.showcases || [preset],
     canFill: canCall,
     describe: (preset) => ({
       id: preset.marketing_template_id,
@@ -75,7 +76,7 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
     async fetchPage(tab, page) {
       if (!canCall())
         throw Error("Use “View more” to browse the full catalog.");
-      catalog ??= tool("list_marketing_templates", {});
+      catalog ??= tool("get_marketing_templates", {});
       const request = catalog;
       let response;
       try {
@@ -84,7 +85,13 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
         if (request === catalog) catalog = undefined;
         throw error;
       }
-      const rows = response.items.filter(
+      const groups = new Map();
+      for (const item of response.items) {
+        if (!groups.has(item.template_key))
+          groups.set(item.template_key, { ...item, showcases: [] });
+        groups.get(item.template_key).showcases.push(item);
+      }
+      const rows = [...groups.values()].filter(
         (item) => tab === "all" || item.category?.toLowerCase() === tab,
       );
       return {

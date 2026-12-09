@@ -29,6 +29,26 @@ function createHookPresets({ navigate, canCall, status, openLink }) {
     pause();
     current = next;
     grid.replaceChildren();
+    const tabs = byId("hook-presets-tabs");
+    tabs.replaceChildren();
+    for (const category of next.categories || []) {
+      const button = StudioUI.el("button", "", category.name);
+      button.type = "button";
+      button.setAttribute(
+        "aria-pressed",
+        String(category.id === next.category),
+      );
+      button.onclick = () =>
+        perform(() =>
+          navigate("open_hook_presets", {
+            ...current.configuration,
+            selected_template_id: current.selected_template_id,
+            category: category.id,
+            page: 1,
+          }),
+        );
+      tabs.append(button);
+    }
     renderHookIntro(byId("hook-presets-intro"), next.hooks);
     for (const [index, item] of next.hooks.entries()) {
       grid.append(
@@ -54,7 +74,7 @@ function createHookPresets({ navigate, canCall, status, openLink }) {
                   ...configuration,
                   marketing_template_id: current.selected_template_id,
                 });
-              else await navigate("show_marketing_presets", configuration);
+              else await navigate("open_marketing_presets", configuration);
             }),
         }),
       );
@@ -75,10 +95,11 @@ function createHookPresets({ navigate, canCall, status, openLink }) {
     byId(id).onclick = () =>
       perform(
         async () =>
-          await navigate("show_hook_presets", {
+          await navigate("open_hook_presets", {
             ...current.configuration,
             selected_template_id: current.selected_template_id,
             page: current.page + offset,
+            category: current.category,
           }),
       );
   }

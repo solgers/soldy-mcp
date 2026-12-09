@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "soldy": {
+      "type": "http",
+      "url": "https://mcp.soldy.ai/api/v1/mcp"
+    }
+  }
+}

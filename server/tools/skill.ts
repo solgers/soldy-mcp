@@ -15,6 +15,8 @@ export function registerSkillTool(server: McpServer) {
             "references/marketing.md",
             "references/recast.md",
             "references/hooks.md",
+            "references/material.md",
+            "references/quick.md",
           ])
           .default("SKILL.md"),
       },

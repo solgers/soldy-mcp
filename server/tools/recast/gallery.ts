@@ -2,13 +2,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SoldyAPIClient } from "../../api/client.js";
 import { createViewReader, mediaOrigins } from "../../ui/resources.js";
-import { listPublishedShowcases } from "./catalog.js";
+import { listPublishedShowcases, listShowcaseCategories } from "./catalog.js";
 import { readRecastTrial } from "./free-trial.js";
 import { renderShowcaseGallery } from "./view.js";
 
 export const RECAST_GALLERY_URI = "ui://soldy/recast-showcases.html";
 export const RECAST_SHOWCASE_DESCRIPTION =
-  "Each call returns an interactive Recast showcase card for display in the conversation. Call once when the user asks to browse Soldy Recast showcases or wants to start a Soldy Recast without a reference video. The card shows up to three published showcases on the first page, with muted sample previews. Scroll inside the card for further pages or switch between Explore and Trending. Use it only to open the picker, and answer capability questions directly. For named-template lookup, use the Recast Studio catalog link. When the user supplies a reference video, use the Recast import workflow. Selecting a showcase opens its creation panel without starting generation or spending credits. View more opens the full catalog in Recast Studio.";
+  "Each call returns an interactive Recast showcase card for display in the conversation. Call once when the user asks to browse Soldy Recast showcases or wants to start a Soldy Recast without a reference video. The card shows up to three published showcases on the first page, with muted sample previews. Scroll inside the card for further pages or switch between the website's categories, Explore and Trending. Use it only to open the picker, and answer capability questions directly. For named-template lookup, use the Recast Studio catalog link. When the user supplies a reference video, use the Recast import workflow. Selecting a showcase opens its creation panel without starting generation or spending credits. View more opens the full catalog in Recast Studio.";
 
 function registerShowcaseResource(server: McpServer, studioUrl: string): void {
   const mimeType = "text/html;profile=mcp-app";
@@ -57,7 +57,7 @@ export function registerRecastGallery(
   const studioUrl = new URL("/app/recast-studio", webUrl).href;
   registerShowcaseResource(server, studioUrl);
   server.registerTool(
-    "read_recast_showcase_page",
+    "get_recast_showcase_page",
     {
       title: "Recast catalog page",
       description:
@@ -65,6 +65,7 @@ export function registerRecastGallery(
       inputSchema: {
         page: z.number().int().positive(),
         catalog_type: z.enum(["explore", "trending"]),
+        source_category: z.string().trim().min(1).max(200).optional(),
       },
       annotations: {
         readOnlyHint: true,
@@ -73,17 +74,18 @@ export function registerRecastGallery(
       },
       _meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
     },
-    async ({ page, catalog_type }) => ({
+    async ({ page, catalog_type, source_category }) => ({
       structuredContent: await listPublishedShowcases(
         apiUrl,
         page,
         catalog_type,
+        source_category,
       ),
       content: [],
     }),
   );
   server.registerTool(
-    "show_recast_showcases",
+    "open_recast_showcases",
     {
       title: "Soldy Recast Showcases",
       description: RECAST_SHOWCASE_DESCRIPTION,
@@ -104,9 +106,10 @@ export function registerRecastGallery(
       },
     },
     async ({ page, catalog_type }) => {
-      const [catalog, free_trial] = await Promise.all([
+      const [catalog, free_trial, categories] = await Promise.all([
         listPublishedShowcases(apiUrl, page, catalog_type),
         readRecastTrial(client),
+        listShowcaseCategories(apiUrl).catch(() => []),
       ]);
       return {
         content: [
@@ -138,6 +141,7 @@ export function registerRecastGallery(
         ],
         structuredContent: {
           ...catalog,
+          categories,
           free_trial,
           catalog_type,
           studioUrl,

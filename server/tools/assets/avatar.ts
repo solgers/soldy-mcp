@@ -77,9 +77,28 @@ export function registerAvatarTools(
   server: McpServer,
   client: SoldyAPIClient,
 ): void {
+  const getAvatar = async (avatar_id: string) => {
+    const workspace = client.authorizedWorkspaceId;
+    const resp = await client.get<Avatar>("/public/avatar", {
+      id: avatar_id,
+      ...(workspace ? { workspace_id: workspace } : {}),
+    });
+    if (resp.code !== 0 && resp.msg_code !== "MATERIAL_FILE_NOT_FOUND")
+      return apiError(resp);
+    const items = resp.data
+      ? [{ ...resp.data, reference: selection(resp.data)?.reference ?? null }]
+      : [];
+    return jsonResult({
+      items,
+      match_count: items.length,
+      scanned_count: items.length,
+      total_available: items.length,
+      truncated: false,
+    });
+  };
   server.tool(
-    "avatar_search",
-    "Search accessible system and user avatars, or pass avatar_id alone for an exact lookup. Search items include a generation reference when available. Exact lookup returns {avatar, reference: {id, url}}.",
+    "get_avatars",
+    "Get accessible system and user avatars. Omit filters to browse, supply query and filters to search, or supply avatar_id alone for one exact match. Always returns an items array with generation-ready references. OAuth uses its approved workspace.",
     {
       avatar_id: z
         .string()
@@ -97,7 +116,7 @@ export function registerAvatarTools(
         .string()
         .optional()
         .describe(
-          "Filter user avatars by workspace. System avatars remain visible, matching the Soldy picker.",
+          "Filter user avatars by workspace. OAuth always uses its approved workspace and rejects other workspaces. System avatars remain visible, matching the Soldy picker.",
         ),
       project_id: z
         .string()
@@ -114,6 +133,11 @@ export function registerAvatarTools(
       openWorldHint: false,
     },
     async ({ avatar_id, query, source, workspace_id, project_id, limit }) => {
+      const grantedWorkspace = client.authorizedWorkspaceId;
+      if (grantedWorkspace && workspace_id && workspace_id !== grantedWorkspace)
+        return errorResult(
+          "This connection can only read its approved workspace.",
+        );
       if (avatar_id) {
         if (
           [query, source, workspace_id, project_id, limit].some(
@@ -123,14 +147,7 @@ export function registerAvatarTools(
           return errorResult(
             "Use avatar_id alone for exact lookup, or omit it to search with filters.",
           );
-        const resp = await client.get<Avatar>("/public/avatar", {
-          id: avatar_id,
-        });
-        if (resp.code !== 0 || !resp.data) return apiError(resp);
-        const selected = selection(resp.data);
-        return selected
-          ? jsonResult(selected)
-          : errorResult(`Avatar ${avatar_id} has no usable image URL.`);
+        return getAvatar(avatar_id);
       }
       const maxMatches = limit ?? 20;
       const normalizedQuery = query?.trim().toLocaleLowerCase() ?? "";
@@ -146,7 +163,8 @@ export function registerAvatarTools(
           page: String(page),
           page_size: String(pageSize),
         };
-        if (workspace_id) params.workspace_id = workspace_id;
+        const workspace = grantedWorkspace ?? workspace_id;
+        if (workspace) params.workspace_id = workspace;
         if (project_id) params.project_id = project_id;
 
         const resp = await client.get<Avatar[]>("/public/avatar/list", params);
@@ -184,8 +202,8 @@ export function registerAvatarTools(
   if (!client.supportsLocalFileUploads) return;
 
   server.tool(
-    "avatar_upload",
-    "Upload one local avatar image and create a user avatar object in a single atomic API operation. The response includes a generation-ready `reference: { id, url }`. Use product_upload_images instead for product images.",
+    "create_avatar",
+    "Upload one local avatar image and create a user avatar object in a single atomic API operation. The response includes a generation-ready `reference: { id, url }`. Use upload_material for product images or temporary presenter references.",
     {
       file_path: z
         .string()

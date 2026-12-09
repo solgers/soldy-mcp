@@ -1,6 +1,8 @@
-# @soldy_ai/mcp
+# Soldy MCP
 
-A Model Context Protocol (MCP) server for [Soldy AI](https://soldy.ai) — generate video ads and images directly from any MCP client.
+Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Context Protocol (MCP). Create product video ads in Marketing Studio, remake a reference clip in Recast Studio, or choose an opening in Hooks Studio. Quick generates images and videos directly.
+
+[Connect to the remote MCP server](https://soldy.ai/mcp) or run the `@soldy_ai/mcp` package locally over stdio.
 
 ## Repository layout
 
@@ -37,7 +39,10 @@ a file until there are multiple cohesive parts to group.
 Edit the Studio workflow sources in `services/mcp/skills/soldy/`. Both HTTP and stdio clients can read these same files through the read-only `load_skill` tool. Call it without arguments for the entry guide, or pass a skill-relative file such as `references/recast.md`. A separate plugin installation is optional for this workflow.
 
 Cards and Agent workflows share Marketing/Recast quote, generate and result tools.
-The only app-only action is `upload_studio_material`, which transports image bytes.
+The app-only `upload_studio_material` action transports files selected inside a card.
+For direct uploads, call `upload_ticket` with `{"file_name":"clip.mp4","file_size":880636}` using the actual basename and byte count. Send a single raw PUT to `parts[0].url` with all returned headers and the exact Content-Length. Never forward OAuth credentials or log the signed URL. The URL expires after 15 minutes. Call `upload_complete` with `{"upload_id":"<returned UUID>"}` within one hour in the same workspace. Completion verifies the bytes and returns a material receipt; retry completion with the same ID after an interrupted response. Configure lifecycle expiry for abandoned objects under `material-upload-staging/` in the WIP bucket (at least one day).
+
+`upload_material` accepts host attachments, HTTPS URLs and local stdio paths; it does not accept Base64.
 Run `bun run scripts/tool-catalog.ts` from this directory to generate a local
 `docs/tools.md` from the registered tools, including authentication and widget
 visibility. Add `--absolute-links` for source navigation in Codex. Reconnect
@@ -106,6 +111,11 @@ workspace before submitting the task. A saved upload can be reused with
 submission. Files already saved remain in the workspace. The local API-key
 transport keeps its existing input behavior. Generation uses the organization's credits.
 
+Call `get_workspaces` with `include_balance: true` to return both `workspaces`
+and the organization's `available_credits`. By default the tool returns the
+workspace list without requesting a balance. If credits are insufficient,
+Marketing and Recast report the shortfall without a purchase link.
+
 ChatGPT web needs a publicly reachable HTTPS MCP URL. Route the MCP resource
 and its protected-resource metadata to MCP. The resource metadata points
 clients to the API's public `/.well-known/oauth-authorization-server` document.
@@ -113,7 +123,7 @@ Route that document and `/api/v1/mcp-oauth/*` to Go API. The user's browser
 opens the Soldy web consent page and returns to the registered client callback.
 Loopback URLs are for desktop clients on the same machine.
 
-Call `show_recast_showcases` to browse published Studio templates from the configured API, three per page. Selecting a template opens its editable draft in the same card with the published template ID, original video, example images and output settings. The picker plays visible video previews muted. Switch between Explore and Trending or scroll for more templates in the same card. Saving shares the draft with hosts that support context updates or widget state. Otherwise it stays in the current card. View more opens Recast Studio in the configured web environment.
+Call `open_recast_showcases` to browse published Studio templates from the configured API, three per page. Selecting a template opens its editable draft in the same card with the published template ID, original video, example images and output settings. The picker plays visible video previews muted. Switch between Explore and Trending or scroll for more templates in the same card. Saving shares the draft with hosts that support context updates or widget state. Otherwise it stays in the current card. View more opens Recast Studio in the configured web environment.
 
 
 
@@ -125,6 +135,26 @@ using Soldy's creative tools. Run the installer and select `soldy`.
 ```bash
 npx skills add https://github.com/solgers/soldy-mcp
 ```
+
+### Codex and Cursor plugins (hosted OAuth)
+
+Install Soldy from its Git marketplace in Codex:
+
+```bash
+codex plugin marketplace add https://github.com/solgers/soldy-mcp.git --ref main
+codex plugin add soldy@soldy
+```
+
+Open a new task and sign in to Soldy when prompted. Check the organization
+before authorizing. Ask Codex to list the available Soldy tools without
+invoking them to verify the connection.
+
+The [Codex catalog](.agents/plugins/marketplace.json) and
+[Cursor catalog](.cursor-plugin/marketplace.json) point to the same
+[Soldy plugin](plugins/soldy/README.md). Both manifests explicitly reference
+`./mcp.json`. Enable only one Soldy connection per client to avoid duplicate
+tools. Run `bun test tests/marketplace-plugins.test.ts` from this package to
+check both catalogs, the production endpoint and the plugin file list.
 
 ### Claude Desktop, Cursor and Gemini CLI (stdio)
 
@@ -227,3 +257,59 @@ with `get_report`. Both finished videos remain available under the candidate.
 ## License
 
 Proprietary
+
+## Tool naming migration
+
+Tools use `verb_object` names. Use plural objects for list/search, singular objects for exact reads. Upload/import tools return material references; create/update/delete tools change library objects. Opening a Studio or requesting a quote never submits a generation.
+
+Refresh the client tool catalog after upgrading. The following old names are replaced rather than advertised as duplicate tools:
+
+| Previous name | Current name |
+| --- | --- |
+| avatar_search | get_avatars (including exact avatar_id lookup) |
+| avatar_upload | create_avatar (uploads and creates a persistent Avatar) |
+| product_upload_images / upload_product_images | upload_material once per image; preserve the returned reference order |
+| product_parse_url | parse_product_url |
+| product_create | create_product |
+| product_update | update_product |
+| product_delete | delete_product |
+| image_generate | create_image |
+| video_generate | create_video |
+
+`upload_material` accepts image, video or audio from a host-provided downloadable attachment or public HTTPS URL, and local paths only on local stdio. Read `references/material.md` for source selection and Studio handoff. It returns a material ID and URL without creating an Avatar or product object. Multiple photos of one product occupy one product slot using `url` and `additional_urls`.
+
+Workspace-bound OAuth exposes `get_avatars`, `parse_product_url` and `delete_quick_task` with server-enforced workspace restrictions. Local-file library creation, organization-wide private Hooks, unscoped Marketing history, workspace switching, task retries, and destructive library operations remain unavailable to that grant. Enabling those requires an explicit permission and resource-scope contract, not removal of the authorization boundary. Quick deletion checks the actual task and parent project against the approved workspace, then uses the website deletion handler. Running tasks and unsettled image charges remain protected. API and MCP deployments must both be updated for these remote routes.
+
+Query tools use `get_*`; creation tools use `create_*`. Collections use plural nouns and individual quotes use singular `quote`. `get_avatars` always returns `items`, including an exact `avatar_id` lookup. UI opening tools retain `open_*` / `show_*`.
+
+Additional tool migrations (refresh the connection after upgrade):
+
+| Previous name | Current name |
+| --- | --- |
+| search_avatars | get_avatars |
+| list_workspaces | get_workspaces |
+| list_quick_models | get_quick_models |
+| list_quick_tasks | get_quick_tasks |
+| get_quick_task_lineage | get_quick_tasks with task_id and include_attempts=true |
+| list_studio_materials | get_studio_materials |
+| list_marketing_templates | get_marketing_templates |
+| list_hook_presets | get_hook_presets |
+| list_marketing_generations | get_marketing_generations |
+| quote_marketing_generation | get_marketing_quote |
+| quote_recast_generation | get_recast_quote |
+| generate_marketing_video | create_marketing_video |
+| generate_recast_video | create_recast_video |
+| generate_image | create_image |
+| generate_video | create_video |
+| read_recast_showcase_page | get_recast_showcase_page |
+| get_avatar | get_avatars with avatar_id |
+
+Upload and card naming migration:
+
+| Previous name | Current name |
+| --- | --- |
+| import_studio_image / upload_studio_image | upload_material |
+| import_recast_video | upload_recast_video |
+| show_marketing_presets | open_marketing_presets |
+| show_hook_presets | open_hook_presets |
+| show_recast_showcases | open_recast_showcases |
