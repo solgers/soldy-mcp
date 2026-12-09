@@ -304,12 +304,17 @@
           delete configuration[key][nested];
         } else delete configuration[key];
       }
-      await navigate("open_marketing_presets", {
+      const args = {
         ...configuration,
         available_presenters: output.available_presenters || [],
         selected_template_id: marketing_template_id,
         duration_policy: output.duration_policy,
-      });
+      };
+      await navigate(
+        "open_marketing_presets",
+        args,
+        presets.reopen(entryViewId, args),
+      );
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -501,7 +506,7 @@
     output = next;
     byId("loading").hidden = true;
     status.textContent = "";
-    presets.pause();
+    // Keep the mounted template grid alive while its section is hidden.
     hookPresets.pause();
     byId("hook-presets").hidden = true;
     byId("studio-label").textContent = "Marketing / ";
@@ -522,7 +527,7 @@
       byId("change-preset").hidden = true;
       byId("preset-name").textContent = "Ad templates";
       byId("preview").querySelector("video").pause();
-      presets.render(next);
+      presets.render(next, entryViewId);
       return;
     }
     byId("presets").hidden = true;

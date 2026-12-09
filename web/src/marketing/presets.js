@@ -52,7 +52,7 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
           marketing_template_id: preset.marketing_template_id,
           duration_policy: durationPolicy,
         },
-        ready,
+        ready && { ...ready, view_id: crypto.randomUUID() },
       );
     });
   }
@@ -145,7 +145,44 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
       };
     },
   });
-  function render(next) {
+  let owner;
+  function reopen(
+    entry,
+    { selected_template_id, duration_policy, ...configuration },
+  ) {
+    if (!current || owner !== entry) return;
+    // The mounted grid owns its category, pages and scroll position. Prepared
+    // drafts, unlike thumbnails, are valid only for the inputs that built them.
+    if (!Object.keys(configuration.settings || {}).length)
+      delete configuration.settings;
+    const policy = duration_policy || "adjust";
+    const sameInputs =
+      policy === current.duration_policy &&
+      Object.keys({ ...configuration, ...current.configuration }).every(
+        (key) =>
+          JSON.stringify(configuration[key]) ===
+          JSON.stringify(current.configuration[key]),
+      );
+    if (!sameInputs) {
+      drafts.clear();
+      pages.clear();
+    }
+    current = {
+      ...current,
+      view_id: crypto.randomUUID(),
+      selected_template_id,
+      duration_policy: policy,
+      configuration,
+      drafts: sameInputs ? current.drafts : {},
+    };
+    return current;
+  }
+  function render(next, entry) {
+    if (current === next && owner === entry) {
+      browser.fillViewport();
+      return;
+    }
+    owner = entry;
     catalog = undefined;
     current = next;
     drafts = new Map();
@@ -163,5 +200,10 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
   }
   byId("preset-more").onclick = (event) =>
     openLink(event, event.currentTarget.href);
-  return { render, pause: browser.pause, fillViewport: browser.fillViewport };
+  return {
+    render,
+    reopen,
+    pause: browser.pause,
+    fillViewport: browser.fillViewport,
+  };
 }
