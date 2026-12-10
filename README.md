@@ -4,6 +4,25 @@ Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Con
 
 [Connect to the remote MCP server](https://soldy.ai/mcp) or run the `@soldy_ai/mcp` package locally over stdio.
 
+## AI video and image models
+
+Soldy MCP can generate images and videos directly from an MCP client. Use
+**Quick Create** to generate from a prompt or reference media, **Marketing
+Studio** to turn product photos into a video ad, or **Recast Studio** to remake
+a reference video with your own product.
+
+| Media | Example model families in Quick Create |
+| --- | --- |
+| Video | Seedance 2.0, Kling 2.6, MiniMax H3 |
+| Image | GPT Image 2, Nano Banana Pro, Nano Banana 2 (Gemini) |
+
+Call `get_quick_models` with `media_type: "video"` or `media_type: "image"`
+to see the current model IDs, supported modes, and input parameters. Use the
+returned catalog when choosing a model. Model availability and options can change.
+
+Example prompt: “Show me the available Seedance and Kling models for turning a
+product photo into a short video. Compare the supported inputs and durations.”
+
 ## Repository layout
 
 | Directory | Contents |
