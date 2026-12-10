@@ -1,4 +1,4 @@
-# Soldy for Codex and Cursor
+# Soldy for Codex, Cursor and Claude Code
 
 Create product ads from photos, recreate a reference clip with authorized assets, or try a different opening hook.
 
@@ -12,6 +12,19 @@ codex plugin add soldy@soldy
 ```
 
 In Cursor, enable the Soldy plugin.
+
+In Claude Code, run these commands in the interactive prompt.
+
+```text
+/plugin marketplace add solgers/soldy-mcp
+/plugin install soldy@soldy
+```
+
+Alternatively, connect directly from your terminal without installing a plugin.
+
+```bash
+claude mcp add --transport http soldy https://mcp.soldy.ai/mcp
+```
 
 Sign in to Soldy when prompted. Check the selected organization and review the requested permissions before allowing access. The plugin uses the hosted Soldy MCP server over HTTPS with OAuth. No local server or API key is required.
 

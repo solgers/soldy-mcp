@@ -46,9 +46,22 @@ export function createHttpMCPServer(
 ) {
   const context = new AsyncLocalStorage<{ apiToken: string }>();
   const endpoint = new URL(config.resource);
-  const metadataPath = `/.well-known/oauth-protected-resource${endpoint.pathname === "/" ? "" : endpoint.pathname}`;
-  const metadataUrl = new URL(metadataPath, endpoint).href;
   const metadataRoot = "/.well-known/oauth-protected-resource";
+  // Serve aliases directly: redirects can lose POST bodies or auth headers.
+  const paths = new Set([endpoint.pathname]);
+  if (endpoint.pathname === "/mcp") paths.add("/api/v1/mcp");
+  if (endpoint.pathname === "/api/v1/mcp") paths.add("/mcp");
+  const metadataPath = (path: string) =>
+    metadataRoot + (path === "/" ? "" : path);
+  const metadata = new Map([[metadataRoot, config.resource]]);
+  for (const path of paths) {
+    metadata.set(
+      metadataPath(path),
+      path === endpoint.pathname
+        ? config.resource
+        : new URL(path, endpoint).href,
+    );
+  }
   const sessions = new Map<
     string,
     {
@@ -96,12 +109,10 @@ export function createHttpMCPServer(
         .end();
       return;
     }
-    if (
-      (path === metadataPath || path === metadataRoot) &&
-      req.method === "GET"
-    ) {
+    const resource = metadata.get(path);
+    if (resource && req.method === "GET") {
       json(res, 200, {
-        resource: config.resource,
+        resource,
         authorization_servers: [config.issuer],
         bearer_methods_supported: ["header"],
         scopes_supported: oauth.scopes,
@@ -109,7 +120,7 @@ export function createHttpMCPServer(
       });
       return;
     }
-    if (path !== endpoint.pathname) {
+    if (!paths.has(path)) {
       json(res, 404, { error: "Not found" });
       return;
     }
@@ -122,6 +133,7 @@ export function createHttpMCPServer(
     } catch (error) {
       const status = error instanceof OAuthExchangeError ? error.status : 503;
       if (status === 401) {
+        const metadataUrl = new URL(metadataPath(path), endpoint).href;
         res.setHeader(
           "WWW-Authenticate",
           `Bearer resource_metadata="${metadataUrl}", error="invalid_token"`,
@@ -231,7 +243,7 @@ export function createHttpMCPServer(
         status === 200 &&
         res.writableFinished &&
         req.method === "GET" &&
-        route === metadataPath &&
+        metadata.has(route) &&
         /^(kube-probe\/|GoogleHC\/)/.test(req.headers["user-agent"] ?? "");
       if (healthyProbe) return;
       const level =
@@ -250,11 +262,7 @@ export function createHttpMCPServer(
     async function dispatch() {
       // Never use forwarded/untrusted Host headers to build OAuth endpoints.
       const path = new URL(req.url ?? "/", endpoint.origin).pathname;
-      if (
-        path === endpoint.pathname ||
-        path === metadataPath ||
-        path === metadataRoot
-      ) {
+      if (paths.has(path) || metadata.has(path)) {
         route = path;
       }
       await handle(req, res, path);

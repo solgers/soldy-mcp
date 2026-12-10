@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.solgers/soldy",
+  "title": "Soldy",
+  "description": "Create product video ads from photos, remake authorized clips, and compare opening hooks.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/solgers/soldy-mcp",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.soldy.ai/mcp"
+    }
+  ]
+}

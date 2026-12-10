@@ -41,7 +41,7 @@ async function startMcp(t, fixture, stateless = true) {
       PATH: process.env.PATH,
       PORT: String(port),
       HOST: "127.0.0.1",
-      SOLDY_MCP_URL: `http://127.0.0.1:${port}/api/v1/mcp`,
+      SOLDY_MCP_URL: `http://127.0.0.1:${port}/mcp`,
       SOLDY_API_URL: fixture,
       SOLDY_WEB_URL: "http://127.0.0.1",
       SOLDY_MCP_API_SECRET: apiSecret,
@@ -85,7 +85,7 @@ test(
     let next = 0;
     const client = new Client({ name: "official-sdk-pilot", version: "1" });
     const transport = new StreamableHTTPClientTransport(
-      new URL(`${first.base}/api/v1/mcp`),
+      new URL(`${first.base}/mcp`),
       {
         requestInit: { headers: { Authorization: `Bearer ${subjectToken}` } },
         fetch: (input, init) => {

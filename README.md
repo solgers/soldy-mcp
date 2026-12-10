@@ -4,25 +4,6 @@ Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Con
 
 [Connect to the remote MCP server](https://soldy.ai/mcp) or run the `@soldy_ai/mcp` package locally over stdio.
 
-## AI video and image models
-
-Soldy MCP can generate images and videos directly from an MCP client. Use
-**Quick Create** to generate from a prompt or reference media, **Marketing
-Studio** to turn product photos into a video ad, or **Recast Studio** to remake
-a reference video with your own product.
-
-| Media | Example model families in Quick Create |
-| --- | --- |
-| Video | Seedance 2.0, Kling 2.6, MiniMax H3 |
-| Image | GPT Image 2, Nano Banana Pro, Nano Banana 2 (Gemini) |
-
-Call `get_quick_models` with `media_type: "video"` or `media_type: "image"`
-to see the current model IDs, supported modes, and input parameters. Use the
-returned catalog when choosing a model. Model availability and options can change.
-
-Example prompt: “Show me the available Seedance and Kling models for turning a
-product photo into a short video. Compare the supported inputs and durations.”
-
 ## Repository layout
 
 | Directory | Contents |
@@ -92,8 +73,11 @@ the connection in the MCP client so the login page can resume the request.
 | Environment | MCP entry | OAuth issuer / API base |
 | --- | --- | --- |
 | Local slot 0 | `http://localhost:8083/mcp` | `http://localhost:8080` |
-| Staging, once deployed | `https://mcp-staging.soldy.ai/api/v1/mcp` | `https://api-staging.soldy.ai` |
-| Production, once deployed | `https://mcp.soldy.ai/api/v1/mcp` | `https://api.soldy.ai` |
+| Staging, once deployed | `https://mcp-staging.soldy.ai/mcp` | `https://api-staging.soldy.ai` |
+| Production, once deployed | `https://mcp.soldy.ai/mcp` | `https://api.soldy.ai` |
+
+New connections should use `/mcp`. Existing clients using `/api/v1/mcp`
+can keep their saved URL. Both paths use the same workspace authorization.
 
 Use Node 22 LTS or newer. Build with `bun run build` and start with
 `bun run start:http`. For development, `bun run dev:http` loads the MCP
@@ -174,6 +158,33 @@ The [Codex catalog](.agents/plugins/marketplace.json) and
 `./mcp.json`. Enable only one Soldy connection per client to avoid duplicate
 tools. Run `bun test tests/marketplace-plugins.test.ts` from this package to
 check both catalogs, the production endpoint and the plugin file list.
+
+### Gemini CLI (hosted OAuth)
+
+After the extension archive is published, install it from the public release:
+
+```sh
+gemini extensions install https://github.com/solgers/soldy-mcp
+```
+
+For local testing from this package, run `gemini extensions install ./config-examples/gemini` instead. Check `/mcp` in Gemini CLI, authorize Soldy in your browser and ask to list workspaces without starting a generation.
+
+To publish, run `bun test tests/gemini-extension.test.ts`, then attach the following single archive to a GitHub release of `solgers/soldy-mcp`. Keep the `gemini-cli-extension` topic on the public repository. The archive root contains only the hosted manifest, so the separate admin skill stays out of the installation.
+
+```sh
+tar -czf soldy-gemini.tar.gz -C config-examples/gemini gemini-extension.json
+```
+
+### OpenClaw (ClawHub bundle)
+
+See the [OpenClaw connection guide](config-examples/clawhub/README.md) for OAuth setup and a read-only check. To build a bundle locally with Node.js and `zip`, run this from the package directory and choose an unused output path.
+
+```sh
+node scripts/package-clawhub.mjs /tmp/soldy-clawhub.zip
+unzip -l /tmp/soldy-clawhub.zip
+```
+
+The archive includes the public Soldy skill, its five references, the icon, the connection guide and four manifests. Upload it separately as a ClawHub Bundle Plugin. Building the archive does not publish anything.
 
 ### Claude Desktop, Cursor and Gemini CLI (stdio)
 

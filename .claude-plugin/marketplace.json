@@ -1,0 +1,13 @@
+{
+  "name": "soldy",
+  "owner": {
+    "name": "Soldy"
+  },
+  "plugins": [
+    {
+      "name": "soldy",
+      "source": "./plugins/soldy",
+      "description": "Create product video ads from photos, remake authorized clips, and compare opening hooks."
+    }
+  ]
+}

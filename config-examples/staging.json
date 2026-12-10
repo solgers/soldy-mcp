@@ -2,7 +2,7 @@
   "mcpServers": {
     "soldy-staging": {
       "type": "streamable-http",
-      "url": "https://mcp-staging.soldy.ai/api/v1/mcp"
+      "url": "https://mcp-staging.soldy.ai/mcp"
     }
   }
 }
