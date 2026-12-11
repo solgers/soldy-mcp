@@ -26,7 +26,7 @@ export const marketingInputs = {
     .max(1)
     .optional()
     .describe(
-      "Selected product from the conversation. Keep multiple views in one entry using url and additional_urls; a library ID is optional. Follow references/material.md for attachment uploads. Omit only to use the template product; [] explicitly clears the slot.",
+      "Selected library product. For new product photos use create_product first and pass its reference including id, url and additional_urls. Existing drafts and template samples may contain URL-only references. Follow references/material.md for attachment uploads. Omit only to use the template product; [] explicitly clears the slot.",
     ),
   presenters: z
     .array(marketingAsset)

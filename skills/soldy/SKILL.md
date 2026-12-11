@@ -20,7 +20,7 @@ Use the conversation to understand what the user wants to do with their assets. 
 
 “Use my product in this clip,” “replace the person with her,” and “make a Genjutsu-style remake” can all express the same Recast intent. If the user explicitly requests another provider's tool or model, explain whether the connection supports it before changing providers.
 
-For a product ad, open Marketing Studio with the selected product image from Quick, the library or chat. Pass its actual URL in the product slot when opening the preset picker or creation panel.
+For a product ad, open Marketing Studio with the selected product image from Quick, the library or chat. Reuse a saved product, or upload the product photos and call create_product once for that product. Pass its returned reference in the Product slot. Browsing templates or uploading media alone does not create a product.
 
 ## User materials
 

@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { ApiResponse, SoldyAPIClient } from "../../api/client.js";
 import { formatApiError } from "../../api/errors.js";
 
+import { appAndModel } from "../../ui/resources.js";
+
 type TextContent = { type: "text"; text: string };
 type ToolResult = { content: TextContent[]; isError?: boolean };
 
@@ -105,51 +107,112 @@ export function registerProductTools(
     },
   );
 
-  // Library mutations need separate delegated permissions. URL analysis does not.
-  if (client.authorizedWorkspaceId) return;
-
-  server.tool(
+  server.registerTool(
     "create_product",
-    "Create one product-library object from explicit fields. Uploading and URL parsing are separate operations: pass accessible image URLs or draft fields from parse_product_url.",
     {
-      name: z.string().trim().min(1).describe("Product display name."),
-      description: z.string().optional(),
-      slug: z.string().optional(),
-      workspace_id: z
-        .string()
-        .optional()
-        .describe(
-          "Workspace override for local connections; OAuth uses its approved workspace.",
-        ),
-      image_urls: z
-        .array(z.string().url())
-        .optional()
-        .describe(
-          "Product image URLs. They are stored as image entries in metadata.media.",
-        ),
-      metadata: PRODUCT_METADATA_SCHEMA.optional(),
-    },
-    {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-      openWorldHint: false,
+      title: "Create product",
+      description:
+        "Save one product in the connected workspace. Supply a name or ordered Soldy product image URLs for automatic identification. Use the returned reference in Marketing Studio. Reuse an existing product when available.",
+      _meta: appAndModel,
+      inputSchema: {
+        name: z.string().trim().min(1).optional(),
+        description: z.string().optional(),
+        slug: z.string().optional(),
+        workspace_id: z
+          .string()
+          .optional()
+          .describe(
+            "Workspace override for local connections; OAuth uses its approved workspace.",
+          ),
+        image_urls: z
+          .array(z.string().url())
+          .optional()
+          .describe(
+            "Product image URLs. They are stored as image entries in metadata.media.",
+          ),
+        metadata: PRODUCT_METADATA_SCHEMA.optional(),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     async ({ name, description, slug, workspace_id, image_urls, metadata }) => {
       const workspaceId =
         workspace_id ?? (await client.getDefaultWorkspaceId());
-      const resp = await client.post<Product>("/public/product", {
-        workspace_id: workspaceId,
-        name,
-        description,
-        slug,
-        meta: productMeta(metadata, image_urls),
-      });
+      if (!name) {
+        if (!image_urls?.length || image_urls.length > 100)
+          return errorResult(
+            "Provide a product name or 1 to 100 uploaded product images.",
+          );
+        const analysis = await client.post<{
+          name: string;
+          description: string;
+        }>(
+          "/public/product/analyze-from-images",
+          {
+            workspace_id: workspaceId,
+            caller: "marketing_studio_panel",
+            image_urls,
+          },
+          { signal: AbortSignal.timeout(100_000) },
+        );
+        if (analysis.code !== 0 || !analysis.data) return apiError(analysis);
+        name = analysis.data.name?.trim();
+        if (!name)
+          return errorResult("Could not identify a product in these images.");
+        description ??= analysis.data.description;
+      }
+      const fromImages = Boolean(
+        image_urls?.length && !metadata?.extraction && !metadata?.product_url,
+      );
+      const resp = await client.post<Product>(
+        fromImages ? "/public/product/from-images" : "/public/product",
+        {
+          workspace_id: workspaceId,
+          name,
+          description,
+          slug,
+          meta: productMeta(metadata, image_urls),
+          ...(fromImages
+            ? {
+                ingestion_method: "image_upload",
+                product_input_method: "images",
+              }
+            : {}),
+        },
+      );
       if (resp.code !== 0 || !resp.data) return apiError(resp);
-      return jsonResult(resp.data);
+      const product = resp.data;
+      const media = z
+        .array(
+          z.object({ type: z.string().optional(), url: z.string() }).nullable(),
+        )
+        .safeParse(product.metadata?.media);
+      const urls = media.success
+        ? media.data.flatMap((item) =>
+            item && (!item.type || item.type === "image") ? [item.url] : [],
+          )
+        : (image_urls ?? []);
+      return jsonResult({
+        ...product,
+        ...(urls.length
+          ? {
+              reference: {
+                id: product.id,
+                name: product.name,
+                url: urls[0],
+                additional_urls: urls.slice(1),
+              },
+            }
+          : {}),
+      });
     },
   );
 
+  if (client.authorizedWorkspaceId) return;
   server.tool(
     "update_product",
     "Update one product-library object by ID. Only supplied, non-empty fields are merged by the Core API. When image_urls is supplied, it replaces the product's image media while preserving other media types.",

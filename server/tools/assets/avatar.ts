@@ -11,6 +11,7 @@ import {
   imageFormat,
   maxImageBytes,
 } from "../../api/image-input.js";
+import { appAndModel } from "../../ui/resources.js";
 
 type TextContent = { type: "text"; text: string };
 type ToolResult = { content: TextContent[]; isError?: boolean };
@@ -236,7 +237,7 @@ export function registerAvatarTools(
         idempotentHint: false,
         openWorldHint: true,
       },
-      _meta: { "openai/fileParams": ["file"] },
+      _meta: { ...appAndModel, "openai/fileParams": ["file"] },
     },
     async ({
       file,

@@ -16,6 +16,9 @@ export function renderShowcaseGallery(studioUrl: string): string {
   return renderView(readView("recast/gallery.html.tmpl"), {
     styles: `${readView("recast/gallery.css")}\n${readView("shared/studio.css")}\n${readView("shared/download.css")}`,
     materialDialog: renderView(readView("shared/material-dialog.html.tmpl"), {
+      originFilters: readView("recast/upload-origin.html.tmpl"),
+      uploadInput:
+        '<input type="file" id="material-file" accept="image/jpeg,image/png,image/webp" hidden>',
       linkFooter: readView("recast/material-link.html.tmpl"),
     }),
     sharedScript: `${renderDownloadScript()}\n${readView("shared/studio.js")}`,

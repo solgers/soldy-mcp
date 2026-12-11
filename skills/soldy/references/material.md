@@ -6,6 +6,8 @@ Use this guide when the user provides attachments or local files, selects librar
 
 Follow the entry guide's intent routing. There is no generic upload-panel step. Known ad/remake intent uses the relevant Studio flow; upload-only intent uses an existing upload tool for an accessible source without creating a Studio draft. If an upload-only source is inaccessible, explain the limitation and offer the existing material-library entry without opening it automatically. Attachments alone do not establish a goal.
 
+Marketing Product and Avatar pickers select existing library assets. To create an asset, accept the images in chat and use the corresponding creation tool. If an attachment cannot be read, offer a saved selection or ask for a usable attachment.
+
 A fallback to the creation panel includes a short chat explanation of the unreadable files and the exact slots to use. Preserve all successful references and draft choices. If the panel cannot render in this client, say so rather than silently switching to Chrome. Website browsing or automation is a separate user-requested action, not an implicit upload fallback.
 
 ## Select the source
@@ -45,7 +47,7 @@ Follow the host’s exposed `file` schema. Never pass a local path as `source_ur
 Reuse an existing successful receipt instead of uploading twice. If the tool rejects a format or size, explain that restriction; manually selecting the same invalid file will not fix it. On an uncertain timeout, resolve the existing upload before retrying. Fall back only after an actual failure or an observed absence of a supported source, preserving successful assets and the draft.
 
 Examples:
-- Direct PUT is unavailable, a remote plugin exposes `file: string`, and a product image has a readable local path: call `upload_material(file: path)`, then bind its receipt to Marketing Product. Do not open an empty Product slot and ask for the same image.
+- Direct PUT is unavailable, a remote plugin exposes `file: string`, and a product image has a readable local path: call `upload_material(file: path)`, then use the uploaded URL with create_product and bind the saved product to Marketing Product. Do not open an empty Product slot and ask for the same image.
 - Five product views and one presenter: upload each readable attachment once, group the five product URLs into one product, and bind the presenter separately.
 - A remote tool exposes only a file object, and the host supplies neither that object nor a usable URL: preserve the draft and explain the exact missing input; do not fabricate `download_url`.
 
@@ -70,9 +72,9 @@ Match the website's purpose-specific pickers instead of treating every image as 
 
 | Entry | Selection and handoff |
 | --- | --- |
-| Product | Select the product and its views, or upload images. Bind one product with its main image and additional views. Do not create a saved Product merely to use a chat attachment. |
+| Product | Select an uploaded image under Uploads, a saved product with its views under Elements → Products, or an image under Generations. Bind one product with its main image and additional views. When making a Marketing ad from new photos, call create_product once for all views and bind its returned reference. Reuse existing saved products. |
 | Avatar | Browse the dedicated Avatar catalog rather than inferring saved people from generic image history. For Marketing presenter replacement, reuse a saved Avatar or call `create_avatar` for the new portrait. Supply the host attachment directly or use `source_url` from a prior material receipt. Bind the returned Avatar reference. Recast replacement images can depict people, products or scenes and do not require creating an Avatar. The website applies Studio-specific catalog filtering. Do not invent unsupported filters on an MCP tool. |
 | Recast original | Select one original video, validate its actual format, size, resolution and duration, then wait for its reference to be ready. Show validation or processing errors before proceeding. |
-| Other reference images | Marketing references are images; Recast replacement references also identify what each image replaces. Preserve ordering, selected assets and model-specific count limits. |
+| Recast replacement images | Choose from Uploads (For Recast or All), Elements (Products or Avatars), or Generations (completed images). Use the selected image for the specified replacement and preserve other replacements and their order. |
 
 Selecting or uploading material and creating a reusable library object are different actions. Opening these pickers does not approve generation. Do not replace a website flow with a new standalone upload card merely because the source is an attachment.

@@ -11,7 +11,6 @@ export function marketingDraft(
   preset: PlannedTemplate | undefined,
   input: z.infer<typeof marketingDraftInputs>,
   models: Awaited<ReturnType<typeof readMarketingModels>>,
-  canUpload: boolean,
   replacementPresenter?: NonNullable<typeof input.presenters>[number],
 ) {
   if (!preset?.module)
@@ -94,7 +93,7 @@ export function marketingDraft(
   return {
     view_id: randomUUID(),
     mode: "marketing",
-    can_upload: canUpload,
+    can_upload: false,
     can_browse_materials: true,
     can_generate: true,
     configuration,

@@ -56,6 +56,7 @@ export function registerStudioMaterials(
             .min(1)
             .max(200)
             .regex(/^[^/\\]+$/),
+          upload_origin: z.literal("recast_studio").optional(),
           mime: z.enum(["image/jpeg", "image/png", "image/webp"]),
           base64: z
             .string()
@@ -70,7 +71,7 @@ export function registerStudioMaterials(
         },
         _meta: { ui: { visibility: ["app"] }, "openai/widgetAccessible": true },
       },
-      async ({ name, mime, base64 }) => {
+      async ({ name, mime, base64, upload_origin }) => {
         const bytes = Buffer.from(base64, "base64");
         if (bytes.length > attachmentLimit)
           throw new Error("File exceeds 8 MiB");
@@ -91,6 +92,7 @@ export function registerStudioMaterials(
           bytes.length,
           name,
           uploadId,
+          upload_origin,
         );
         const value = { ...stored, name };
         return {
@@ -106,12 +108,14 @@ export function registerStudioMaterials(
     {
       title: "Browse studio media",
       description:
-        "Browse one page of workspace images for Studio cards or Agent workflows. source=uploads reads user uploads with server-side name search; source=elements browses Recast product or avatar images (category=product or avatar) with server-side search; source=generations returns successful image-generation outputs, with search limited to that fetched page. Use has_more and page to continue. Returns usable URLs, thumbnails and source_task_id for generated images; a task ID is not a material ID. Does not upload, select or generate anything.",
+        "Browse one page of workspace images for Studio cards or Agent workflows. source=uploads reads user uploads with server-side name search; source=products returns saved Marketing products with grouped views; source=avatars browses the Marketing Studio Avatar library by all, favorites, or my; source=elements browses Recast product or avatar images (category=product or avatar) with server-side search; source=generations returns successful image-generation outputs, with search limited to that fetched page. Use has_more and page to continue. Returns usable URLs, thumbnails and source_task_id for generated images; a task ID is not a material ID. Does not upload, select or generate anything.",
       inputSchema: {
         source: z
-          .enum(["uploads", "elements", "generations"])
+          .enum(["uploads", "avatars", "products", "elements", "generations"])
           .default("uploads"),
         search: z.string().trim().max(200).default(""),
+        upload_origin: z.literal("recast_studio").optional(),
+        avatar_tab: z.enum(["all", "favorites", "my"]).default("all"),
         category: z.enum(["product", "avatar", "all"]).default("all"),
         page: z.number().int().positive().default(1),
         cursor: z.string().max(2048).optional(),
@@ -123,10 +127,24 @@ export function registerStudioMaterials(
       },
       _meta: appAndModel,
     },
-    async ({ source, search, category, page, cursor }) => {
+    async ({
+      source,
+      search,
+      category,
+      page,
+      cursor,
+      avatar_tab,
+      upload_origin,
+    }) => {
       const workspace = await client.getDefaultWorkspaceId();
-      if (source === "elements") {
-        const avatars = category === "avatar";
+      if (
+        source === "elements" ||
+        source === "products" ||
+        source === "avatars"
+      ) {
+        const avatars =
+          source === "avatars" ||
+          (source === "elements" && category === "avatar");
         const response = await client.get(
           avatars ? "/public/avatar/list" : "/public/product/list",
           {
@@ -134,7 +152,15 @@ export function registerStudioMaterials(
             page: String(page),
             page_size: "24",
             ...(search ? { keyword: search } : {}),
-            ...(avatars ? { surface: "quick_generation", tab: "all" } : {}),
+            ...(avatars
+              ? {
+                  surface:
+                    source === "avatars"
+                      ? "marketing_studio"
+                      : "quick_generation",
+                  tab: source === "avatars" ? avatar_tab : "all",
+                }
+              : {}),
           },
         );
         if (response.code !== 0)
@@ -143,7 +169,8 @@ export function registerStudioMaterials(
           ? avatarElements.parse(response.data ?? []).flatMap((row) => {
               if (
                 (row.media_type && row.media_type !== "image") ||
-                (row.volcan_sync_status &&
+                (source === "elements" &&
+                  row.volcan_sync_status &&
                   !["active", "not_required", "failed"].includes(
                     row.volcan_sync_status,
                   ))
@@ -171,6 +198,21 @@ export function registerStudioMaterials(
                   (!item.type || item.type === "image") &&
                   media.safeParse(item.url).success,
               );
+              if (source === "products") {
+                const urls = images.flatMap((item) =>
+                  item?.url ? [item.url] : [],
+                );
+                return urls.length
+                  ? [
+                      {
+                        id: row.id,
+                        name: row.name || "Product",
+                        url: urls[0],
+                        additional_urls: urls.slice(1),
+                      },
+                    ]
+                  : [];
+              }
               return images.flatMap((item, index) =>
                 item?.url
                   ? [
@@ -287,6 +329,7 @@ export function registerStudioMaterials(
         workspace_id: workspace,
         material_type: "image",
         material_role: "user",
+        ...(upload_origin ? { upload_origin } : {}),
         ...(search ? { search, ...(cursor ? { cursor } : {}) } : {}),
         ...(category !== "all" ? { material_category: category } : {}),
         page: String(page),

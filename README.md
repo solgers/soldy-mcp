@@ -39,6 +39,8 @@ a file until there are multiple cohesive parts to group.
 Edit the Studio workflow sources in `services/mcp/skills/soldy/`. Both HTTP and stdio clients can read these same files through the read-only `load_skill` tool. Call it without arguments for the entry guide, or pass a skill-relative file such as `references/recast.md`. A separate plugin installation is optional for this workflow.
 
 Cards and Agent workflows share Marketing/Recast quote, generate and result tools.
+For Marketing ads, `create_product` can identify a product from its uploaded images and returns a library reference. Repeating the same set of image contents in a workspace reuses the saved product and its original view order. Recast can select the saved images under Elements → Products.
+
 The app-only `upload_studio_material` action transports files selected inside a card.
 For direct uploads, call `upload_ticket` with `{"file_name":"clip.mp4","file_size":880636}` using the actual basename and byte count. Send a single raw PUT to `parts[0].url` with all returned headers and the exact Content-Length. Never forward OAuth credentials or log the signed URL. The URL expires after 15 minutes. Call `upload_complete` with `{"upload_id":"<returned UUID>"}` within one hour in the same workspace. Completion verifies the bytes and returns a material receipt; retry completion with the same ID after an interrupted response. Configure lifecycle expiry for abandoned objects under `material-upload-staging/` in the WIP bucket (at least one day).
 

@@ -19,6 +19,8 @@ export function renderMarketingStudio(traceNavigation = false): string {
     hookDialog: readView("marketing/hooks.html.tmpl"),
     hookScript: readView("marketing/hooks.js"),
     materialDialog: renderView(readView("shared/material-dialog.html.tmpl"), {
+      originFilters: "",
+      uploadInput: "",
       linkFooter: "",
     }),
     sharedScript: `${renderDownloadScript()}\n${readView("shared/studio.js")}`,

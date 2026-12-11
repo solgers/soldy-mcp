@@ -86,6 +86,8 @@ const StudioUI = (() => {
     const linkFooter = byId("material-link");
     const gridSelection = !linkFooter;
     const categories = byId("element-categories");
+    const origins = byId("upload-origins");
+    let uploadOrigin = "recast_studio";
     let elementCategory = "product";
     let nextCursor,
       context,
@@ -100,7 +102,8 @@ const StudioUI = (() => {
       busy = false;
     const local = [];
     const selectionKey = (asset) =>
-      asset?.id?.startsWith("mlib_") ? asset.id : asset?.url;
+      (context?.library && asset?.id) ||
+      (asset?.id?.startsWith("mlib_") ? asset.id : asset?.url);
     const unique = (rows) => [
       ...new Map(
         rows.filter((a) => safe(a.url)).map((a) => [selectionKey(a), a]),
@@ -118,6 +121,7 @@ const StudioUI = (() => {
       detail.hidden = false;
       tabs.hidden = true;
       categories.hidden = true;
+      if (origins) origins.hidden = true;
       more.hidden = true;
       back.hidden = false;
       if (linkFooter) linkFooter.hidden = true;
@@ -153,19 +157,35 @@ const StudioUI = (() => {
       detail.hidden = true;
       grid.hidden = false;
       tabs.hidden = false;
+      if (origins) {
+        origins.hidden = source !== "uploads";
+        for (const tab of origins.querySelectorAll("[data-origin]"))
+          tab.setAttribute(
+            "aria-pressed",
+            String(tab.dataset.origin === uploadOrigin),
+          );
+      }
       categories.hidden = source !== "elements";
-      for (const tab of categories.querySelectorAll("[data-category]"))
+      for (const tab of categories.querySelectorAll("[data-category]")) {
+        tab.hidden =
+          context.library === "products" && tab.dataset.category !== "product";
         tab.setAttribute(
           "aria-pressed",
           String(tab.dataset.category === elementCategory),
         );
+      }
       back.hidden = true;
       if (linkFooter) linkFooter.hidden = false;
       confirm.hidden = !gridSelection;
       previewingCurrent = false;
       more.hidden = !hasMore;
       grid.replaceChildren();
-      if (source === "uploads" && getCapabilities().can_upload) {
+      if (
+        file &&
+        source === "uploads" &&
+        !context.library &&
+        getCapabilities().can_upload
+      ) {
         const card = el("div", "media-option upload-option"),
           upload = button("", "", () => file.click());
         const thumb = el("span", "thumbnail");
@@ -199,8 +219,15 @@ const StudioUI = (() => {
       }
       if (gridSelection) updateGridSelection();
       if (!items.length && !busy)
-        message.textContent =
-          source === "uploads"
+        message.textContent = context.library
+          ? "No matching " +
+            (source === "elements"
+              ? "products"
+              : context.library === "avatars"
+                ? "avatars"
+                : "images") +
+            "."
+          : source === "uploads"
             ? gridSelection
               ? getCapabilities().can_upload
                 ? ""
@@ -217,14 +244,27 @@ const StudioUI = (() => {
       busy = true;
       if (!append) {
         hasMore = false;
-        items = source === "uploads" ? currentItems() : [];
+        items = source === "uploads" && !context.library ? currentItems() : [];
         draw();
         for (let i = 0; i < 6; i++) grid.append(el("div", "media-skeleton"));
       }
       try {
         const value = await callTool("get_studio_materials", {
           category: source === "elements" ? elementCategory : "all",
-          source,
+          source:
+            context.library === "avatars"
+              ? "avatars"
+              : context.library === "products" && source === "elements"
+                ? "products"
+                : source,
+          ...(context.library === "avatars"
+            ? { avatar_tab: source === "avatars" ? "all" : source }
+            : {}),
+          ...(origins &&
+          source === "uploads" &&
+          uploadOrigin === "recast_studio"
+            ? { upload_origin: uploadOrigin }
+            : {}),
           search,
           page,
           ...(append && nextCursor ? { cursor: nextCursor } : {}),
@@ -232,7 +272,12 @@ const StudioUI = (() => {
         if (current !== session || !dialog.open) return;
         items = append
           ? [...items, ...value.items]
-          : [...(source === "uploads" ? currentItems() : []), ...value.items];
+          : [
+              ...(source === "uploads" && !context.library
+                ? currentItems()
+                : []),
+              ...value.items,
+            ];
         busy = false;
         hasMore = Boolean(value.has_more);
         nextCursor = value.next_cursor;
@@ -251,22 +296,24 @@ const StudioUI = (() => {
     }
     function currentItems() {
       const query = byId("material-search").value.trim().toLocaleLowerCase();
+      if (origins && getCapabilities().can_browse_materials) return [];
       return unique([...context.items, ...local]).filter(
         (a) => !query || (a.name || "").toLocaleLowerCase().includes(query),
       );
     }
     function showCurrent() {
       session++;
-      source = "uploads";
+      source = context.library === "avatars" ? "avatars" : "uploads";
       busy = false;
-      items = currentItems();
+      items = context.library ? [] : currentItems();
       hasMore = false;
       message.textContent = "";
       draw();
     }
     function select(asset) {
       const apply = context.onSelect;
-      if (!asset.source_task_id && source !== "elements") local.push(asset);
+      if (!context.library && !asset.source_task_id && source === "uploads")
+        local.push(asset);
       dialog.close();
       apply(asset);
     }
@@ -304,10 +351,21 @@ const StudioUI = (() => {
           x.setAttribute("aria-pressed", String(x === b));
         });
         clearTimeout(searchTimer);
+        selected = null;
         source = b.dataset.source;
         page = 1;
         if (getCapabilities().can_browse_materials) load();
         else showCurrent();
+      };
+    });
+    origins?.querySelectorAll("[data-origin]").forEach((tab) => {
+      tab.onclick = () => {
+        if (uploadOrigin === tab.dataset.origin) return;
+        uploadOrigin = tab.dataset.origin;
+        selected = null;
+        clearTimeout(searchTimer);
+        page = 1;
+        load();
       };
     });
     categories.querySelectorAll("[data-category]").forEach((tab) => {
@@ -352,58 +410,61 @@ const StudioUI = (() => {
       };
     if (linkFooter)
       byId("material-url").oninput = (e) => e.target.setCustomValidity("");
-    file.onchange = async () => {
-      const f = file.files[0];
-      file.value = "";
-      if (!f) return;
-      if (
-        !["image/jpeg", "image/png", "image/webp"].includes(f.type) ||
-        f.size > 8 * 1024 * 1024
-      ) {
-        message.textContent = "Select a JPG, PNG or WebP image up to 8 MiB.";
-        return;
-      }
-      const current = ++session;
-      busy = true;
-      draw();
-      message.textContent = "Uploading " + f.name + "…";
-      try {
-        const base64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result.split(",")[1]);
-          reader.onerror = () => reject(Error("Could not read the file"));
-          reader.readAsDataURL(f);
-        });
-        const value = await callTool("upload_studio_material", {
-          name: f.name,
-          mime: f.type,
-          base64,
-        });
-        if (current !== session || !dialog.open) return;
-        if (!safe(value.material?.url))
-          throw Error("No usable media URL was returned");
-        busy = false;
-        local.push(value.material);
-        if (gridSelection) {
-          selected = null;
-          page = 1;
-          if (getCapabilities().can_browse_materials) await load();
-          else showCurrent();
-        } else setDetail(value.material);
-      } catch (error) {
-        if (current === session && dialog.open) {
-          busy = false;
-          draw();
-          message.textContent = "Upload failed: " + error.message;
+    if (file)
+      file.onchange = async () => {
+        const f = file.files[0];
+        file.value = "";
+        if (!f || context.library || !getCapabilities().can_upload) return;
+        if (
+          !["image/jpeg", "image/png", "image/webp"].includes(f.type) ||
+          f.size > 8 * 1024 * 1024
+        ) {
+          message.textContent = "Select a JPG, PNG or WebP image up to 8 MiB.";
+          return;
         }
-      }
-    };
+        const current = ++session;
+        busy = true;
+        draw();
+        try {
+          message.textContent = "Uploading " + f.name + "…";
+          const base64 = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result.split(",")[1]);
+            reader.onerror = () => reject(Error("Could not read the file"));
+            reader.readAsDataURL(f);
+          });
+          const value = await callTool("upload_studio_material", {
+            name: f.name,
+            mime: f.type,
+            ...(origins ? { upload_origin: "recast_studio" } : {}),
+            base64,
+          });
+          if (current !== session || !dialog.open) return;
+          if (!safe(value.material?.url))
+            throw Error("No usable media URL was returned");
+          busy = false;
+          local.push(value.material);
+          setDetail(value.material);
+        } catch (error) {
+          if (current === session && dialog.open) {
+            busy = false;
+            draw();
+            message.textContent = "Upload failed: " + error.message;
+          }
+        }
+      };
     return {
       open(options) {
         context = options;
+        uploadOrigin = "recast_studio";
+        const avatars = options.library === "avatars";
+        for (const tab of tabs.querySelectorAll("[data-avatar-tab]"))
+          tab.hidden = !avatars;
+        tabs.querySelector('[data-source="uploads"]').hidden = avatars;
         elementCategory = "product";
         tabs.querySelector('[data-source="elements"]').hidden =
-          !options.elements || !getCapabilities().can_browse_materials;
+          (!options.elements && options.library !== "products") ||
+          !getCapabilities().can_browse_materials;
         selected = null;
         if (linkFooter) {
           byId("material-url").value = "";
@@ -411,14 +472,11 @@ const StudioUI = (() => {
         }
         byId("material-search").value = "";
         tabs.querySelector('[data-source="generations"]').hidden =
-          !getCapabilities().can_browse_materials;
-        tabs.querySelectorAll("button").forEach((b) => {
-          b.setAttribute(
-            "aria-pressed",
-            String(b.dataset.source === "uploads"),
-          );
-        });
+          avatars || !getCapabilities().can_browse_materials;
         showCurrent();
+        tabs.querySelectorAll("button").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.source === source));
+        });
         dialog.showModal();
         if (safe(options.previewAsset?.url)) {
           setDetail(options.previewAsset, true);

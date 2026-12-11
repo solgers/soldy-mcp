@@ -163,7 +163,6 @@
     return syncing;
   }
   const picker = StudioUI.picker(tool, () => ({
-    can_upload: output?.can_upload && canCall(),
     can_browse_materials: output?.can_browse_materials && canCall(),
   }));
   function changeHook(hook, range) {
@@ -344,6 +343,7 @@
         if (controller?.locked) return;
         picker.open({
           label,
+          library: key === "products" ? "products" : "avatars",
           category: key === "products" ? "product" : "avatar",
           trigger,
           previewAsset,

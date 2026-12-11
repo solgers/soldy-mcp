@@ -55,7 +55,7 @@ export async function marketingPickerData(
           models: _models,
           available_presenters: _presenters,
           ...draft
-        } = marketingDraft(item, input, models, client.acceptsMaterialUpload);
+        } = marketingDraft(item, input, models);
         return [item.marketing_template_id, draft];
       } catch (error) {
         return [

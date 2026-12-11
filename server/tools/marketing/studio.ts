@@ -111,7 +111,6 @@ export function registerMarketingStudio(
         preset,
         input,
         models,
-        client.acceptsMaterialUpload,
         input.replacement_presenter,
       );
       return {

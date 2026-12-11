@@ -40,6 +40,7 @@ export async function saveUploadedReference(
   size: number,
   name: string,
   idempotencyKey: string,
+  origin: "quick_generation" | "recast_studio" = "quick_generation",
 ) {
   const file = uploadedFile.parse(receipt);
   if (file.type !== kind || file.filesize !== size)
@@ -50,9 +51,9 @@ export async function saveUploadedReference(
     media_type: kind,
     material_category: "unknown",
     material_role: "user",
-    upload_origin: "quick_generation",
+    upload_origin: origin,
     idempotency_key: idempotencyKey,
-    description_info: { name, upload_source: "quick_generation" },
+    description_info: { name, upload_source: origin },
     material_info: [
       {
         url: file.url,
