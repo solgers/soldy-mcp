@@ -141,6 +141,7 @@ const purposes: Record<string, string> = {
     "List openings and their compatibility with the selected ad template",
   open_hook_presets:
     "Browse openings and open a compatible ad draft with the selected Hook",
+  get_recast_templates: "Find published Recast showcases by exact name",
   open_recast_showcases:
     "Browse published Recast examples, three on the first page",
   open_recast_studio: "Open Recast Studio with the selected original and edits",

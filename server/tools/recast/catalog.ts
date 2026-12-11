@@ -81,8 +81,9 @@ const catalogSchema = z.object({
 export async function listPublishedShowcases(
   apiUrl: string,
   page: number,
-  catalogType: "explore" | "trending",
+  catalogType: "explore" | "trending" | undefined,
   sourceCategory?: string,
+  name?: string,
 ) {
   const url = new URL("/api/v1/public/recast/templates", apiUrl);
   url.search = new URLSearchParams({
@@ -90,7 +91,8 @@ export async function listPublishedShowcases(
     page_size: "3",
     source: "system",
     status: "ready",
-    catalog_type: catalogType,
+    ...(catalogType && { catalog_type: catalogType }),
+    ...(name && { name }),
     showcase_type: "swap_elements",
   }).toString();
   if (sourceCategory) {
@@ -102,6 +104,15 @@ export async function listPublishedShowcases(
     throw new Error(`Soldy Recast catalog returned HTTP ${response.status}.`);
   }
   const catalog = catalogSchema.parse(await response.json());
+  if (
+    name &&
+    catalog.data.some(
+      (row) => row.name.trim().toLowerCase() !== name.toLowerCase(),
+    )
+  )
+    throw new Error(
+      "Recast catalog did not honor the requested template name.",
+    );
   if (
     sourceCategory &&
     catalog.data.some((row) => row.source_category !== sourceCategory)
@@ -121,7 +132,7 @@ export async function listPublishedShowcases(
       return {
         id: row.id,
         template_id: row.id,
-        name: "Recast showcase",
+        name: name ? row.name : "Recast showcase",
         description: "",
         reference: row.video_url,
         referencePreview,

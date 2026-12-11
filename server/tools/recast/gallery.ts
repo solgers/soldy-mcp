@@ -8,7 +8,7 @@ import { renderShowcaseGallery } from "./view.js";
 
 export const RECAST_GALLERY_URI = "ui://soldy/recast-showcases.html";
 export const RECAST_SHOWCASE_DESCRIPTION =
-  "Each call returns an interactive Recast showcase card for display in the conversation. Call once when the user asks to browse Soldy Recast showcases or wants to start a Soldy Recast without a reference video. The card shows up to three published showcases on the first page, with muted sample previews. Scroll inside the card for further pages or switch between the website's categories, Explore and Trending. Use it only to open the picker, and answer capability questions directly. For named-template lookup, use the Recast Studio catalog link. When the user supplies a reference video, use the Recast import workflow. Selecting a showcase opens its creation panel without starting generation or spending credits. View more opens the full catalog in Recast Studio.";
+  "Each call returns an interactive Recast showcase card for display in the conversation. Call once when the user asks to browse Soldy Recast showcases or wants to start a Soldy Recast without a reference video. The card shows up to three published showcases on the first page, with muted sample previews. Scroll inside the card for further pages or switch between the website's categories, Explore and Trending. Use it only to open the picker, and answer capability questions directly. For named-template lookup, call get_recast_templates. When the user supplies a reference video, use the Recast import workflow. Selecting a showcase opens its creation panel without starting generation or spending credits. View more opens the full catalog in Recast Studio.";
 
 function registerShowcaseResource(server: McpServer, studioUrl: string): void {
   const mimeType = "text/html;profile=mcp-app";
@@ -56,6 +56,44 @@ export function registerRecastGallery(
 ): void {
   const studioUrl = new URL("/app/recast-studio", webUrl).href;
   registerShowcaseResource(server, studioUrl);
+  server.registerTool(
+    "get_recast_templates",
+    {
+      title: "Find a Recast template by name",
+      description:
+        "Look up an exact published showcase name across categories. For one match, use its template_id in open_recast_studio. For multiple matches, show previews and ask which one to use. For zero matches, ask for the correct name.",
+      inputSchema: {
+        name: z.string().trim().min(1).max(255),
+        page: z.number().int().positive().default(1),
+      },
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ name, page }) => {
+      const catalog = await listPublishedShowcases(
+        apiUrl,
+        page,
+        undefined,
+        undefined,
+        name,
+      );
+      const result = {
+        matches: catalog.showcases.map(({ name, template_id, video }) => ({
+          name,
+          template_id,
+          preview: video,
+        })),
+        page: catalog.page,
+      };
+      return {
+        structuredContent: result,
+        content: [{ type: "text", text: JSON.stringify(result) }],
+      };
+    },
+  );
   server.registerTool(
     "get_recast_showcase_page",
     {

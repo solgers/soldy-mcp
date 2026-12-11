@@ -22,6 +22,7 @@ const groups = {
   recast: [
     "open_recast_showcases",
     "get_recast_showcase_page",
+    "get_recast_templates",
     "upload_recast_video",
     "get_recast_reference",
     "open_recast_studio",
