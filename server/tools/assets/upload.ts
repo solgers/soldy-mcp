@@ -1,15 +1,18 @@
 import { openAsBlob } from "node:fs";
-import { basename } from "node:path";
+import { basename, extname } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SoldyAPIClient } from "../../api/client.js";
 import { resolveLocalFilePath } from "../../api/files.js";
 import { withHostedMedia } from "../../api/hosted-media.js";
+import {
+  hostFile,
+  httpsUrl,
+  imageFormat,
+  maxImageBytes,
+} from "../../api/image-input.js";
 import { saveUploadedReference } from "../quick-materials.js";
 import { registerDirectUpload } from "./direct-upload.js";
-
-const maxBytes = 8 * 1024 * 1024;
-const httpsUrl = z.url({ protocol: /^https$/ });
 
 export function registerMaterialUpload(
   server: McpServer,
@@ -25,14 +28,7 @@ export function registerMaterialUpload(
         "Upload one user-supplied image, video or audio into the authorized workspace. Follow references/material.md for source selection. Supply exactly one host file, HTTPS source_url or local_path (local stdio only). Limits: image 8 MiB (JPG, PNG, WebP), video 400 MiB, audio 100 MiB. Reuse the returned material receipt in the appropriate Studio slot. Uploading does not create a Product, Avatar, Recast reference or generation task. For Recast original videos, use upload_recast_video for reference validation.",
       inputSchema: {
         media_type: z.enum(["image", "video", "audio"]).default("image"),
-        file: z
-          .object({
-            download_url: httpsUrl,
-            file_id: z.string().min(1),
-            file_name: z.string().optional(),
-            mime_type: z.string().optional(),
-          })
-          .optional(),
+        file: hostFile.optional(),
         source_url: httpsUrl.optional(),
         ...(client.supportsLocalFileUploads
           ? { local_path: z.string().min(1).optional() }
@@ -57,34 +53,19 @@ export function registerMaterialUpload(
         );
       const limit =
         media_type === "image"
-          ? maxBytes
+          ? maxImageBytes
           : (media_type === "video" ? 400 : 100) * 1024 * 1024;
       const store = async (blob: Blob, name: string) => {
         if (!blob.size || blob.size > limit)
           throw new Error("File is empty or exceeds this upload source limit.");
-        const header = Buffer.from(await blob.slice(0, 12).arrayBuffer());
         const format =
-          header.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-            ? ["png", "image/png"]
-            : header.subarray(0, 3).toString("hex") === "ffd8ff"
-              ? ["jpg", "image/jpeg"]
-              : header.toString("ascii", 0, 4) === "RIFF" &&
-                  header.toString("ascii", 8, 12) === "WEBP"
-                ? ["webp", "image/webp"]
-                : undefined;
-        if (media_type === "image" && !format)
-          throw new Error("Choose a JPG, PNG or WebP image.");
-        const filename =
-          media_type === "image" && format
-            ? `image.${format[0]}`
-            : basename(name);
+          media_type === "image" ? await imageFormat(blob) : undefined;
+        const uploadId = crypto.randomUUID();
+        const extension = format ? `.${format.ext}` : extname(name);
+        const filename = `workspace-${uploadId}${extension}`;
         const upload = await client.uploadBlob(
           "/public/material",
-          blob.slice(
-            0,
-            blob.size,
-            media_type === "image" && format ? format[1] : blob.type,
-          ),
+          blob.slice(0, blob.size, format?.mime ?? blob.type),
           filename,
         );
         if (upload.code !== 0)
@@ -95,7 +76,7 @@ export function registerMaterialUpload(
           media_type,
           blob.size,
           basename(name),
-          crypto.randomUUID(),
+          uploadId,
         );
         const material = {
           ...saved,

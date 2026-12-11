@@ -1,8 +1,16 @@
+import { basename, parse } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { ApiResponse, SoldyAPIClient } from "../../api/client.js";
 import { formatApiError } from "../../api/errors.js";
 import { resolveLocalFilePath } from "../../api/files.js";
+import { withHostedMedia } from "../../api/hosted-media.js";
+import {
+  hostFile,
+  httpsUrl,
+  imageFormat,
+  maxImageBytes,
+} from "../../api/image-input.js";
 
 type TextContent = { type: "text"; text: string };
 type ToolResult = { content: TextContent[]; isError?: boolean };
@@ -199,48 +207,86 @@ export function registerAvatarTools(
     },
   );
 
-  if (!client.supportsLocalFileUploads) return;
-
-  server.tool(
+  if (!client.supportsLocalFileUploads && !client.authorizedWorkspaceId) return;
+  server.registerTool(
     "create_avatar",
-    "Upload one local avatar image and create a user avatar object in a single atomic API operation. The response includes a generation-ready `reference: { id, url }`. Use upload_material for product images or temporary presenter references.",
     {
-      file_path: z
-        .string()
-        .min(1)
-        .describe(
-          "Local image path visible to the MCP process. Relative paths and ~/... are supported.",
-        ),
-      name: z.string().optional(),
-      description: z.string().optional(),
-      workspace_id: z
-        .string()
-        .optional()
-        .describe("Workspace override. Defaults to the first workspace."),
-      project_id: z.string().optional(),
+      title: "Create Avatar",
+      description:
+        "Save a portrait as a reusable user Avatar. For a new Marketing presenter, use the returned reference as replacement_presenter; reuse existing Avatars directly. Supply one host attachment or a source_url from the selected image or material receipt. Local stdio also accepts file_path.",
+      inputSchema: {
+        file: hostFile.optional(),
+        source_url: httpsUrl.optional(),
+        ...(client.supportsLocalFileUploads
+          ? { file_path: z.string().min(1).optional() }
+          : {}),
+        name: z.string().optional(),
+        description: z.string().optional(),
+        workspace_id: z
+          .string()
+          .optional()
+          .describe(
+            "Defaults to the selected workspace. OAuth is bound to the approved workspace.",
+          ),
+        project_id: z.string().optional().describe("Local connection only."),
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+      _meta: { "openai/fileParams": ["file"] },
     },
-    {
-      readOnlyHint: false,
-      destructiveHint: false,
-      idempotentHint: false,
-      openWorldHint: false,
-    },
-    async ({ file_path, name, description, workspace_id, project_id }) => {
-      const workspaceId =
-        workspace_id ?? (await client.getDefaultWorkspaceId());
+    async ({
+      file,
+      source_url,
+      file_path,
+      name,
+      description,
+      workspace_id,
+      project_id,
+    }) => {
+      if ([file, source_url, file_path].filter(Boolean).length !== 1)
+        return errorResult("Provide exactly one portrait source.");
+      const grant = client.authorizedWorkspaceId;
+      if (grant && ((workspace_id && workspace_id !== grant) || project_id))
+        return errorResult(
+          "Create Avatars in the approved workspace without a project override.",
+        );
       const fields: Record<string, string> = {
         media_type: "image",
-        workspace_id: workspaceId,
+        workspace_id:
+          grant ?? workspace_id ?? (await client.getDefaultWorkspaceId()),
       };
       if (name) fields.name = name;
       if (description) fields.description = description;
       if (project_id) fields.project_id = project_id;
 
-      const resp = await client.uploadFile<Avatar>(
-        "/public/avatar",
-        resolveLocalFilePath(file_path),
-        fields,
-      );
+      const resp =
+        file_path && client.supportsLocalFileUploads
+          ? await client.uploadFile<Avatar>(
+              "/public/avatar",
+              resolveLocalFilePath(file_path),
+              fields,
+            )
+          : await withHostedMedia(
+              file?.download_url ?? source_url ?? "",
+              "image",
+              async ({ blob, name: fallback }) => {
+                const format = await imageFormat(blob);
+                const stem =
+                  parse(basename(file?.file_name || fallback)).name ||
+                  "portrait";
+                return client.uploadBlob<Avatar>(
+                  "/public/avatar",
+                  blob.slice(0, blob.size, format.mime),
+                  `${stem}.${format.ext}`,
+                  fields,
+                );
+              },
+              maxImageBytes,
+            );
       if (resp.code !== 0 || !resp.data) {
         return apiError(
           resp,

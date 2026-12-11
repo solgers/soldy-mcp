@@ -4,7 +4,7 @@ import { PARAM_DEFAULTS, RATIO_OPTIONS } from "./choices.js";
 import { acceptsHook, selectedDurationRange } from "./hooks.js";
 import type { marketingDraftInputs } from "./inputs.js";
 import type { readMarketingModels } from "./models.js";
-import { marketingTemplatePrompt } from "./prompt.js";
+import { marketingTemplatePrompt, replaceDraftPresenter } from "./prompt.js";
 import type { PlannedTemplate } from "./register.js";
 
 export function marketingDraft(
@@ -12,6 +12,7 @@ export function marketingDraft(
   input: z.infer<typeof marketingDraftInputs>,
   models: Awaited<ReturnType<typeof readMarketingModels>>,
   canUpload: boolean,
+  replacementPresenter?: NonNullable<typeof input.presenters>[number],
 ) {
   if (!preset?.module)
     throw new Error(
@@ -87,6 +88,9 @@ export function marketingDraft(
       duration,
     },
   };
+  if (replacementPresenter?.url) {
+    replaceDraftPresenter(configuration, replacementPresenter);
+  }
   return {
     view_id: randomUUID(),
     mode: "marketing",
@@ -96,7 +100,9 @@ export function marketingDraft(
     configuration,
     inherited_fields: [
       ...(input.products === undefined ? ["products"] : []),
-      ...(input.presenters === undefined ? ["presenters"] : []),
+      ...(input.presenters === undefined && !replacementPresenter
+        ? ["presenters"]
+        : []),
       ...(input.shot_plan === undefined ? ["shot_plan"] : []),
       ...["model", "ratio", "resolution", "duration"]
         .filter((key) => !Object.keys(input.settings ?? {}).includes(key))

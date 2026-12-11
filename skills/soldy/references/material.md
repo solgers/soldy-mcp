@@ -71,7 +71,7 @@ Match the website's purpose-specific pickers instead of treating every image as 
 | Entry | Selection and handoff |
 | --- | --- |
 | Product | Select the product and its views, or upload images. Bind one product with its main image and additional views. Do not create a saved Product merely to use a chat attachment. |
-| Avatar | Browse the dedicated Avatar catalog rather than inferring saved people from generic image history. Preserve the selected Avatar reference; a one-off presenter image does not need a saved Avatar object. The website applies Studio-specific catalog filtering. Do not invent unsupported filters on an MCP tool. |
+| Avatar | Browse the dedicated Avatar catalog rather than inferring saved people from generic image history. For Marketing presenter replacement, reuse a saved Avatar or call `create_avatar` for the new portrait. Supply the host attachment directly or use `source_url` from a prior material receipt. Bind the returned Avatar reference. Recast replacement images can depict people, products or scenes and do not require creating an Avatar. The website applies Studio-specific catalog filtering. Do not invent unsupported filters on an MCP tool. |
 | Recast original | Select one original video, validate its actual format, size, resolution and duration, then wait for its reference to be ready. Show validation or processing errors before proceeding. |
 | Other reference images | Marketing references are images; Recast replacement references also identify what each image replaces. Preserve ordering, selected assets and model-specific count limits. |
 

@@ -5,11 +5,16 @@
       <button type="button" class="icon-button" id="material-back" aria-label="Back to library" hidden>‹</button>
       <div class="dialog-toolbar" id="material-tabs">
         <button type="button" class="tab" data-source="uploads" aria-pressed="true">Uploads</button>
+        <button type="button" class="tab" data-source="elements" aria-pressed="false" hidden>Elements</button>
         <button type="button" class="tab" data-source="generations" aria-pressed="false">Generations</button>
         <input type="search" id="material-search" placeholder="Search…" aria-label="Search media">
       </div>
       <button type="button" class="icon-button" id="material-close" aria-label="Close media picker">×</button>
     </header>
+    <div class="dialog-toolbar" id="element-categories" role="group" aria-label="Element type" hidden>
+      <button type="button" class="tab" data-category="product" aria-pressed="true">Products</button>
+      <button type="button" class="tab" data-category="avatar" aria-pressed="false">Avatars</button>
+    </div>
     <div class="dialog-scroll"><div class="media-grid" id="material-grid"></div><div class="media-detail" id="material-detail" hidden></div><p class="dialog-message" id="material-message" role="status" aria-live="polite"></p><button type="button" class="more-materials" id="material-more" hidden>Load more</button></div>
     {{linkFooter}}
     <div class="dialog-footer" id="material-confirm" hidden><span class="selection-count">Selected 1 / 1</span><button type="button" class="use-material" id="material-use">Use this image</button></div>

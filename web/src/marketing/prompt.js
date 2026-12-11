@@ -153,15 +153,24 @@ function createMarketingPrompt(editor, field) {
   function updateSlot(label, next) {
     const previous = choices.filter((item) => item.label === label);
     const urls = next ? [next.url, ...(next.additional_urls || [])] : [];
+    let mentioned = false;
     field.value = field.value.replace(materialToken, (token, key) => {
       const ref = lookup(key);
-      if (ref?.label !== label) return token;
+      if (ref?.label !== label && !key.startsWith(label + ":")) return token;
+      mentioned = true;
       if (!urls.length) return "";
-      const index = previous.findIndex((item) => item.url === ref.url);
-      const url = urls[Math.min(index, urls.length - 1)];
-      if (url === ref.url) return token;
+      const index = previous.findIndex((item) => item.url === ref?.url);
+      const url = urls[Math.max(0, Math.min(index, urls.length - 1))];
+      if (url === ref?.url) return token;
       return "@material:[" + label + ":" + (basename(url) || next.id) + "]";
     });
+    if (label === "Avatar" && next?.url && !mentioned) {
+      const token =
+        "@material:[Avatar:" +
+        (basename(next.url) || next.id || next.url) +
+        "]";
+      field.value += (field.value ? " " : "") + token;
+    }
   }
   return { render, updateSlot };
 }

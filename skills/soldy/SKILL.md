@@ -24,7 +24,7 @@ For a product ad, open Marketing Studio with the selected product image from Qui
 
 ## User materials
 
-Read [Materials](references/material.md) before uploading or binding attachments, local files, existing assets or previous outputs. Follow its source selection and recovery rules for every workflow. Keep product, presenter and original-video roles distinct. For an upload-only request, return the receipt and stop. If the user only supplied attachments, ask their goal.
+Read [Materials](references/material.md) before uploading or binding attachments, local files, existing assets or previous outputs. Follow its source selection and recovery rules for every workflow. For a Marketing presenter change, reuse a selected Avatar or call `create_avatar` on the supplied new portrait before editing the draft. Recast accepts general replacement media. For an upload-only request, return the receipt and stop. If the user only supplied attachments, ask their goal.
 
 ## Choose the interaction
 

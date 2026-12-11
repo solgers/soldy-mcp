@@ -175,6 +175,7 @@ function createRecastEditor(
     function choose(index, trigger) {
       materials.open({
         label: "Replacement media",
+        elements: true,
         category: "all",
         trigger,
         previewAsset: index === null ? undefined : images[index],

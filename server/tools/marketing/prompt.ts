@@ -58,3 +58,54 @@ export function marketingTemplatePrompt(
     (token: string, key: string) => replacements.get(key.trim()) ?? token,
   );
 }
+
+export function replaceDraftPresenter(
+  draft: {
+    presenters: Asset[];
+    products: Asset[];
+    shot_plan: string;
+    user_request: string;
+  },
+  next: Asset,
+) {
+  if (!next.url) return;
+  const urls = [next.url, ...(next.additional_urls ?? [])];
+  const previous = draft.presenters[0];
+  const oldUrls = [previous?.url, ...(previous?.additional_urls ?? [])];
+  const productKeys = new Set(
+    draft.products.flatMap((asset) =>
+      [
+        asset.id,
+        asset.name,
+        asset.url,
+        ...(asset.additional_urls ?? []),
+      ].flatMap((value) => (value ? [value, basename(value)] : [])),
+    ),
+  );
+  let found = false;
+  const mention = (index: number) =>
+    `@material:[Avatar:${basename(urls[Math.min(index, urls.length - 1)]) || next.id || urls[0]}]`;
+  function rebind(text: string) {
+    return text.replace(/@material:\[([^\]\n]+)\]/g, (token, raw: string) => {
+      const key = raw.trim();
+      const scoped = key.startsWith("Avatar:");
+      const alias = scoped ? key.slice("Avatar:".length) : key;
+      const index = oldUrls.findIndex(
+        (url) => url && (url === alias || basename(url) === alias),
+      );
+      if (
+        !scoped &&
+        key !== "Avatar" &&
+        (productKeys.has(key) ||
+          (index < 0 && key !== previous?.id && key !== previous?.name))
+      )
+        return token;
+      found = true;
+      return mention(Math.max(index, 0));
+    });
+  }
+  draft.shot_plan = rebind(draft.shot_plan);
+  draft.user_request = rebind(draft.user_request);
+  if (!found) draft.shot_plan += (draft.shot_plan ? " " : "") + mention(0);
+  draft.presenters = [next];
+}

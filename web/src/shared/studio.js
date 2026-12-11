@@ -85,6 +85,8 @@ const StudioUI = (() => {
       selectionCount = confirm.querySelector(".selection-count");
     const linkFooter = byId("material-link");
     const gridSelection = !linkFooter;
+    const categories = byId("element-categories");
+    let elementCategory = "product";
     let nextCursor,
       context,
       selected,
@@ -97,9 +99,11 @@ const StudioUI = (() => {
       items = [],
       busy = false;
     const local = [];
+    const selectionKey = (asset) =>
+      asset?.id?.startsWith("mlib_") ? asset.id : asset?.url;
     const unique = (rows) => [
       ...new Map(
-        rows.filter((a) => safe(a.url)).map((a) => [a.url, a]),
+        rows.filter((a) => safe(a.url)).map((a) => [selectionKey(a), a]),
       ).values(),
     ];
     function setDetail(asset, current = false) {
@@ -113,6 +117,7 @@ const StudioUI = (() => {
       grid.hidden = true;
       detail.hidden = false;
       tabs.hidden = true;
+      categories.hidden = true;
       more.hidden = true;
       back.hidden = false;
       if (linkFooter) linkFooter.hidden = true;
@@ -136,10 +141,10 @@ const StudioUI = (() => {
       selectionCount.textContent = selected ? "1 / 1" : "0 / 1";
       use.textContent = "Confirm";
       use.disabled = !selected || busy;
-      for (const item of grid.querySelectorAll("button[data-url]")) {
+      for (const item of grid.querySelectorAll("button[data-material-key]")) {
         item.setAttribute(
           "aria-pressed",
-          String(item.dataset.url === selected?.url),
+          String(item.dataset.materialKey === selectionKey(selected)),
         );
       }
     }
@@ -148,6 +153,12 @@ const StudioUI = (() => {
       detail.hidden = true;
       grid.hidden = false;
       tabs.hidden = false;
+      categories.hidden = source !== "elements";
+      for (const tab of categories.querySelectorAll("[data-category]"))
+        tab.setAttribute(
+          "aria-pressed",
+          String(tab.dataset.category === elementCategory),
+        );
       back.hidden = true;
       if (linkFooter) linkFooter.hidden = false;
       confirm.hidden = !gridSelection;
@@ -171,14 +182,14 @@ const StudioUI = (() => {
         const card = el("div", "media-option"),
           select = button("", "", () => {
             if (!gridSelection) return setDetail(a);
-            selected = selected?.url === a.url ? null : a;
+            selected = selectionKey(selected) === selectionKey(a) ? null : a;
             updateGridSelection();
           });
         select.setAttribute(
           "aria-label",
           (gridSelection ? "Select " : "Preview ") + (a.name || "Media"),
         );
-        select.dataset.url = a.url;
+        select.dataset.materialKey = selectionKey(a);
         select.title = a.name || "Media";
         select.append(image(a));
         if (!gridSelection)
@@ -212,7 +223,7 @@ const StudioUI = (() => {
       }
       try {
         const value = await callTool("get_studio_materials", {
-          category: "all",
+          category: source === "elements" ? elementCategory : "all",
           source,
           search,
           page,
@@ -255,7 +266,7 @@ const StudioUI = (() => {
     }
     function select(asset) {
       const apply = context.onSelect;
-      if (!asset.source_task_id) local.push(asset);
+      if (!asset.source_task_id && source !== "elements") local.push(asset);
       dialog.close();
       apply(asset);
     }
@@ -297,6 +308,15 @@ const StudioUI = (() => {
         page = 1;
         if (getCapabilities().can_browse_materials) load();
         else showCurrent();
+      };
+    });
+    categories.querySelectorAll("[data-category]").forEach((tab) => {
+      tab.onclick = () => {
+        if (elementCategory === tab.dataset.category) return;
+        clearTimeout(searchTimer);
+        elementCategory = tab.dataset.category;
+        page = 1;
+        load();
       };
     });
     byId("material-search").oninput = () => {
@@ -381,6 +401,9 @@ const StudioUI = (() => {
     return {
       open(options) {
         context = options;
+        elementCategory = "product";
+        tabs.querySelector('[data-source="elements"]').hidden =
+          !options.elements || !getCapabilities().can_browse_materials;
         selected = null;
         if (linkFooter) {
           byId("material-url").value = "";
@@ -413,7 +436,7 @@ const StudioUI = (() => {
   // Polling, rehydrating a card and refreshing an existing quote stay read-only.
   const notifiedTasks = new Map();
   function taskFollowUp(request, supportsTextMessages) {
-    return async (statusTool, taskId) => {
+    return async (statusTool, taskId, manual = false) => {
       if (!/^[A-Za-z0-9_-]{1,100}$/.test(taskId)) return false;
       const nativeSend = window.openai?.sendFollowUpMessage;
       if (typeof nativeSend !== "function" && !supportsTextMessages())
@@ -422,6 +445,8 @@ const StudioUI = (() => {
       if (notifiedTasks.has(key)) return notifiedTasks.get(key);
       const text = `Open the Soldy result card for task ${taskId}. Call ${statusTool} once with this task_id. The card tracks progress. Do not wait, poll in chat, or generate again.`;
       const delivery = (async () => {
+        if (statusTool === "open_marketing_result" && !manual)
+          await new Promise((resolve) => setTimeout(resolve, 3000));
         const delays = [500, 1500, 3000];
         for (let attempt = 0; ; attempt++) {
           try {
@@ -544,6 +569,7 @@ const StudioUI = (() => {
                 const delivered = await followUp(
                   tools.status,
                   task.task_id,
+                  true,
                 ).catch(() => false);
                 if (delivered) status.textContent = receipt;
                 else {

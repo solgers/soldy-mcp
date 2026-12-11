@@ -3,7 +3,11 @@ import { z } from "zod";
 import type { SoldyAPIClient } from "../../api/client.js";
 import { createViewReader, mediaOrigins } from "../../ui/resources.js";
 import { marketingDraft } from "./draft.js";
-import { marketingDurationPolicy, marketingInputs } from "./inputs.js";
+import {
+  marketingAsset,
+  marketingDurationPolicy,
+  marketingInputs,
+} from "./inputs.js";
 import { readMarketingModels } from "./models.js";
 import type { PlannedTemplate } from "./register.js";
 import { MARKETING_STUDIO_URI, renderMarketingStudio } from "./view.js";
@@ -65,6 +69,15 @@ export function registerMarketingStudio(
       inputSchema: {
         marketing_template_id: z.string().min(1).max(160),
         ...marketingInputs,
+        replacement_presenter: marketingAsset
+          .extend({
+            name: marketingAsset.shape.name.default("Avatar"),
+            url: z.url({ protocol: /^https$/ }),
+          })
+          .optional()
+          .describe(
+            "When changing the presenter in an existing draft, pass the saved Avatar reference from create_avatar or get_avatars here together with the complete previous configuration (including its old presenters, product and edited text). Updates the Avatar slot and prompt mentions atomically.",
+          ),
         // Earlier cards send this flag when switching presets.
         inherit_hook: z
           .boolean()
@@ -99,6 +112,7 @@ export function registerMarketingStudio(
         input,
         models,
         client.acceptsMaterialUpload,
+        input.replacement_presenter,
       );
       return {
         structuredContent: view,
