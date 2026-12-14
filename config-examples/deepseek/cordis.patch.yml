@@ -4,4 +4,5 @@
       config:
         serverName: soldy
         transport: stdio
-        command: soldy-mcp
+        command: npx
+        args: ['--yes', '--package=@soldy_ai/mcp@0.8.5', 'soldy-mcp']
