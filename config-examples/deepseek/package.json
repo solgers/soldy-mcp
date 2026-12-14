@@ -2,8 +2,15 @@
   "name": "@soldy_ai/dsh-soldy",
   "version": "0.1.0",
   "description": "Connect DeepSeek Harness to the Soldy MCP server for product images and video ads.",
-  "keywords": ["dsh-plugin", "deepseek-harness", "mcp", "soldy"],
-  "files": ["cordis.patch.yml"],
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "mcp",
+    "soldy"
+  ],
+  "files": [
+    "cordis.patch.yml"
+  ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
