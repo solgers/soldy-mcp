@@ -51,6 +51,7 @@ export function createHttpMCPServer(
   const paths = new Set([endpoint.pathname]);
   if (endpoint.pathname === "/mcp") paths.add("/api/v1/mcp");
   if (endpoint.pathname === "/api/v1/mcp") paths.add("/mcp");
+  const robotsPath = "/robots.txt";
   const metadataPath = (path: string) =>
     metadataRoot + (path === "/" ? "" : path);
   const metadata = new Map([[metadataRoot, config.resource]]);
@@ -85,6 +86,18 @@ export function createHttpMCPServer(
     res: ServerResponse,
     path: string,
   ): Promise<void> {
+    // Cloudflare prepends "User-agent: * / Allow: /" for the whole zone.
+    // A longer Disallow wins for these paths only, and leaves the training
+    // crawler groups in that managed file unchanged.
+    if (path === robotsPath && req.method === "GET") {
+      res
+        .writeHead(200, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "public, max-age=86400",
+        })
+        .end("User-agent: *\nDisallow: /mcp\nDisallow: /api/v1/mcp\n");
+      return;
+    }
     const origin = req.headers.origin;
     if (
       origin &&
@@ -262,7 +275,7 @@ export function createHttpMCPServer(
     async function dispatch() {
       // Never use forwarded/untrusted Host headers to build OAuth endpoints.
       const path = new URL(req.url ?? "/", endpoint.origin).pathname;
-      if (paths.has(path) || metadata.has(path)) {
+      if (path === robotsPath || paths.has(path) || metadata.has(path)) {
         route = path;
       }
       await handle(req, res, path);

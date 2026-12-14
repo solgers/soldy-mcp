@@ -88,6 +88,46 @@ test("HTTP logs keep the Soldy line format without collecting credentials or hea
   assert.match(lines[3], / - ERROR - .*Status: 503 \| Latency: \d+\.\dms$/);
 });
 
+test("MCP hosts publish robots.txt without opening the API", async (t) => {
+  const server = createHttpMCPServer(
+    {
+      resource: "http://127.0.0.1/mcp",
+      issuer: "http://127.0.0.1",
+      apiUrl: "http://127.0.0.1",
+      webUrl: "http://127.0.0.1",
+    },
+    {
+      scopes: ["soldy:workspace"],
+      async authorize() {
+        throw new Error("crawlers are not authorized");
+      },
+    },
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+
+  const robots = await fetch(`${base}/robots.txt`, {
+    headers: { Origin: "https://evil.example" },
+  });
+  assert.equal(robots.status, 200);
+  assert.match(robots.headers.get("content-type") ?? "", /^text\/plain/);
+  assert.equal(
+    await robots.text(),
+    "User-agent: *\nDisallow: /mcp\nDisallow: /api/v1/mcp\n",
+  );
+
+  const mcp = await fetch(`${base}/mcp`);
+  assert.equal(mcp.status, 401);
+  await mcp.text();
+});
+
 test("logging rotates a full file on the first write after restart", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "soldy-mcp-logs-"));
   t.after(() => rm(directory, { recursive: true }));
