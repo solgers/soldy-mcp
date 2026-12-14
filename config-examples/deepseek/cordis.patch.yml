@@ -1,0 +1,7 @@
+- insert:
+    - id: soldy-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: soldy
+        transport: stdio
+        command: soldy-mcp
