@@ -1,4 +1,4 @@
-name: Publish @soldy_ai/mcp
+name: Publish @soldy_ai/cli
 
 on:
   pull_request:
@@ -28,9 +28,9 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=cli-v$VERSION" >> "$GITHUB_OUTPUT"
 
-          if npm view @soldy_ai/mcp@$VERSION version 2>/dev/null; then
+          if npm view @soldy_ai/cli@$VERSION version 2>/dev/null; then
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Version $VERSION is already published. Skipping."
           else
@@ -67,8 +67,8 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Run Recast regression tests
-        run: node --test tests/recast.test.mjs
+      - name: Run CLI and Recast regression tests
+        run: node --test tests/cli.test.mjs tests/recast.test.mjs
 
       - name: Pack release candidate
         run: npm pack --pack-destination "$RUNNER_TEMP"
@@ -77,13 +77,13 @@ jobs:
         run: npm install --global @openai/codex@0.100.0 @anthropic-ai/claude-code@2.1.121
 
       - name: Verify customer and admin startup from the tarball
-        run: node tests/packed-startup.mjs "$RUNNER_TEMP"/soldy_ai-mcp-*.tgz
+        run: node tests/packed-startup.mjs "$RUNNER_TEMP"/soldy_ai-cli-*.tgz
 
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
           name: verified-package
-          path: ${{ runner.temp }}/soldy_ai-mcp-*.tgz
+          path: ${{ runner.temp }}/soldy_ai-cli-*.tgz
 
   publish:
     needs: [check-version, verify]
@@ -104,7 +104,7 @@ jobs:
           path: ${{ runner.temp }}
 
       - name: Publish to npm
-        run: npm publish "$RUNNER_TEMP"/soldy_ai-mcp-*.tgz --provenance --access public
+        run: npm publish "$RUNNER_TEMP"/soldy_ai-cli-*.tgz --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
@@ -112,5 +112,36 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ needs.check-version.outputs.tag }}" -m "Release @soldy_ai/mcp ${{ needs.check-version.outputs.version }}"
+          git tag -a "${{ needs.check-version.outputs.tag }}" -m "Release @soldy_ai/cli ${{ needs.check-version.outputs.version }}"
           git push origin "${{ needs.check-version.outputs.tag }}"
+
+  retire-legacy:
+    needs: [check-version, publish]
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.check-version.result == 'success' &&
+      (needs.publish.result == 'success' || needs.check-version.outputs.should_publish == 'false')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+      - name: Deprecate the old package once the CLI is available
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$(npm view @soldy_ai/mcp@latest deprecated)" ]]; then
+            exit 0
+          fi
+          for attempt in 1 2 3 4 5; do
+            if [[ "$(npm view @soldy_ai/cli@latest version)" == "$VERSION" ]]; then
+              npm deprecate '@soldy_ai/mcp' 'Use @soldy_ai/cli instead. For local MCP, run npx -y @soldy_ai/cli mcp.'
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Could not confirm @soldy_ai/cli@$VERSION on npm. The previous package remains available."
+          exit 1

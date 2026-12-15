@@ -2,14 +2,15 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SoldyAPIClient } from "../api/client.js";
 
-export function registerWorkspaceTools(
+export function registerWorkspaceLookup(
   server: McpServer,
   client: SoldyAPIClient,
-  workspaceBound: boolean,
+  title?: string,
 ): void {
   server.registerTool(
     "get_workspaces",
     {
+      ...(title && { title }),
       description:
         "List the workspaces available to this connection. A workspace-bound connection returns its approved workspace. Set include_balance to true when the user asks for available organization credits or requests the balance during setup.",
       inputSchema: { include_balance: z.boolean().optional() },
@@ -35,6 +36,14 @@ export function registerWorkspaceTools(
       };
     },
   );
+}
+
+export function registerWorkspaceTools(
+  server: McpServer,
+  client: SoldyAPIClient,
+  workspaceBound: boolean,
+): void {
+  registerWorkspaceLookup(server, client);
   if (workspaceBound) return;
   server.registerTool(
     "select_workspace",

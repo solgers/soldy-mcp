@@ -138,10 +138,13 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
       const rows = [...groups.values()].filter(
         (item) => tab === "all" || item.category?.toLowerCase() === tab,
       );
+      // Match the first page already rendered by older hosts so no group is skipped.
+      const pageSize = current.templates.length || rows.length;
+      const end = page * pageSize;
       return {
-        items: rows.slice((page - 1) * 3, page * 3),
+        items: rows.slice(end - pageSize, end),
         page,
-        more: page * 3 < rows.length,
+        more: end < rows.length,
       };
     },
   });

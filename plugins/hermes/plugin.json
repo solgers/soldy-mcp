@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "soldy",
+  "version": "0.1.0",
+  "description": "Create product ads from photos, compare opening hooks and recreate authorized reference videos with Soldy.",
+  "author": { "name": "Soldy", "url": "https://soldy.ai" },
+  "homepage": "https://soldy.ai/mcp",
+  "repository": "https://github.com/solgers/soldy-mcp",
+  "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": {
+        "soldy": { "trust": "untrusted" }
+      }
+    }
+  }
+}

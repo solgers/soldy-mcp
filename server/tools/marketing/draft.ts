@@ -2,16 +2,16 @@ import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { PARAM_DEFAULTS, RATIO_OPTIONS } from "./choices.js";
 import { acceptsHook, selectedDurationRange } from "./hooks.js";
-import type { marketingDraftInputs } from "./inputs.js";
+import type { marketingDraftInputs, marketingReplacements } from "./inputs.js";
 import type { readMarketingModels } from "./models.js";
-import { marketingTemplatePrompt, replaceDraftPresenter } from "./prompt.js";
+import { bindMarketingPrompt } from "./prompt.js";
 import type { PlannedTemplate } from "./register.js";
 
 export function marketingDraft(
   preset: PlannedTemplate | undefined,
-  input: z.infer<typeof marketingDraftInputs>,
+  input: z.infer<typeof marketingDraftInputs> &
+    z.infer<typeof marketingReplacements>,
   models: Awaited<ReturnType<typeof readMarketingModels>>,
-  replacementPresenter?: NonNullable<typeof input.presenters>[number],
 ) {
   if (!preset?.module)
     throw new Error(
@@ -67,19 +67,12 @@ export function marketingDraft(
     throw new Error(
       `The requested duration of ${durationAdjustment.requested_seconds} seconds is outside the ${minDuration}–${maxDuration} seconds supported by ${preset.name} with the current selection. Choose another template or change the requested duration.`,
     );
-  const products = input.products ?? preset.example?.products ?? [];
-  const presenters = input.presenters ?? preset.example?.presenters ?? [];
   const configuration = {
     marketing_template_id: preset.marketing_template_id,
     module: preset.module,
     template_name: preset.name,
-    products,
-    presenters,
+    ...bindMarketingPrompt(input, preset.example),
     ...(hook ? { hook } : {}),
-    user_request: input.user_request,
-    shot_plan:
-      input.shot_plan ??
-      marketingTemplatePrompt(preset.example, products, presenters),
     settings: {
       model: model.value,
       ratio: input.settings?.ratio ?? defaults?.ratio ?? PARAM_DEFAULTS.ratio,
@@ -87,9 +80,6 @@ export function marketingDraft(
       duration,
     },
   };
-  if (replacementPresenter?.url) {
-    replaceDraftPresenter(configuration, replacementPresenter);
-  }
   return {
     view_id: randomUUID(),
     mode: "marketing",
@@ -98,8 +88,10 @@ export function marketingDraft(
     can_generate: true,
     configuration,
     inherited_fields: [
-      ...(input.products === undefined ? ["products"] : []),
-      ...(input.presenters === undefined && !replacementPresenter
+      ...(input.products === undefined && !input.replacement_product
+        ? ["products"]
+        : []),
+      ...(input.presenters === undefined && !input.replacement_presenter
         ? ["presenters"]
         : []),
       ...(input.shot_plan === undefined ? ["shot_plan"] : []),

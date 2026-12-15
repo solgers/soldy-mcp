@@ -10,6 +10,7 @@ const exchangeResult = z.object({
     exp: z.number(),
     workspace: z.string().min(1),
     workspaceName: z.string(),
+    read_only: z.boolean().optional(),
   }),
 });
 
@@ -25,7 +26,9 @@ export function soldyOAuth(apiUrl: string, secret: string) {
   const authorization = `Basic ${Buffer.from(`soldy-mcp:${secret}`).toString("base64")}`;
   return {
     scopes: ["soldy:workspace", "offline_access"],
-    async authorize(token: string) {
+    async authorize(token: string, directoryResource?: string) {
+      const body = new URLSearchParams({ subject_token: token });
+      if (directoryResource) body.set("resource", directoryResource);
       const response = await fetch(
         new URL("/api/v1/mcp-oauth/exchange", apiUrl),
         {
@@ -34,7 +37,7 @@ export function soldyOAuth(apiUrl: string, secret: string) {
             Authorization: authorization,
             "Content-Type": "application/x-www-form-urlencoded",
           },
-          body: new URLSearchParams({ subject_token: token }),
+          body,
           signal: AbortSignal.timeout(10000),
           redirect: "error",
         },

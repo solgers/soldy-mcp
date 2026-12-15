@@ -1,0 +1,56 @@
+name: Publish Soldy to MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Confirm the exact server.json version to publish publicly
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soldy-mcp-registry
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'solgers/soldy-mcp' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: server.json
+          sparse-checkout-cone-mode: false
+
+      - name: Check the requested version and production endpoint
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          jq -e --arg version "$VERSION" '
+            .name == "io.github.solgers/soldy" and .version == $version and
+            .repository.url == "https://github.com/solgers/soldy-mcp" and
+            .remotes == [{"type":"streamable-http","url":"https://mcp.soldy.ai/mcp"}] and
+            ((.packages // []) | length == 0)
+          ' server.json
+          curl -fsS --max-time 20 https://mcp.soldy.ai/.well-known/oauth-protected-resource/mcp |
+            jq -e '.resource == "https://mcp.soldy.ai/mcp" and (.authorization_servers | length > 0)'
+
+      - name: Verify publisher, validate metadata and publish with GitHub OIDC
+        run: |
+          set -euo pipefail
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl -fsSL --max-time 60 -o "$archive" "https://github.com/modelcontextprotocol/registry/releases/download/v1.8.23/$archive"
+          echo "d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c  $archive" | sha256sum -c -
+          tar xzf "$archive" mcp-publisher
+          ./mcp-publisher validate
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

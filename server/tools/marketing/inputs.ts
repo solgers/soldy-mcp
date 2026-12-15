@@ -8,6 +8,24 @@ export const marketingAsset = asset.extend({
   additional_urls: z.array(media).optional(),
 });
 
+function replacement(label: string) {
+  return marketingAsset
+    .extend({
+      name: marketingAsset.shape.name.default(label),
+      url: media,
+    })
+    .optional();
+}
+
+export const marketingReplacements = z.object({
+  replacement_product: replacement("Product").describe(
+    "For a product change, pass the new product reference here with the complete previous configuration, including old products, presenters and edited text. Include replacement_presenter in the same call when changing both. Updates the slot and prompt references together.",
+  ),
+  replacement_presenter: replacement("Avatar").describe(
+    "When changing the presenter in an existing draft, pass the saved Avatar reference from create_avatar or get_avatars here together with the complete previous configuration (including its old presenters, product and edited text). Updates the Avatar slot and prompt mentions atomically.",
+  ),
+});
+
 export const marketingSettings = {
   model: z.string().min(1).max(180),
   ratio: z.enum(RATIO_OPTIONS),

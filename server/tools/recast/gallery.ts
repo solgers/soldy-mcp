@@ -48,20 +48,19 @@ function registerShowcaseResource(server: McpServer, studioUrl: string): void {
   );
 }
 
-export function registerRecastGallery(
+export function registerRecastLookup(
   server: McpServer,
   apiUrl: string,
-  webUrl: string,
-  client: SoldyAPIClient,
+  surface: "studio" | "directory",
 ): void {
-  const studioUrl = new URL("/app/recast-studio", webUrl).href;
-  registerShowcaseResource(server, studioUrl);
   server.registerTool(
     "get_recast_templates",
     {
       title: "Find a Recast template by name",
       description:
-        "Look up an exact published showcase name across categories. For one match, use its template_id in open_recast_studio. For multiple matches, show previews and ask which one to use. For zero matches, ask for the correct name.",
+        surface === "directory"
+          ? "Find published Recast templates by exact name and return their IDs and preview links."
+          : "Look up an exact published showcase name across categories. For one match, use its template_id in open_recast_studio. For multiple matches, show previews and ask which one to use. For zero matches, ask for the correct name.",
       inputSchema: {
         name: z.string().trim().min(1).max(255),
         page: z.number().int().positive().default(1),
@@ -94,6 +93,17 @@ export function registerRecastGallery(
       };
     },
   );
+}
+
+export function registerRecastGallery(
+  server: McpServer,
+  apiUrl: string,
+  webUrl: string,
+  client: SoldyAPIClient,
+): void {
+  const studioUrl = new URL("/app/recast-studio", webUrl).href;
+  registerShowcaseResource(server, studioUrl);
+  registerRecastLookup(server, apiUrl, "studio");
   server.registerTool(
     "get_recast_showcase_page",
     {

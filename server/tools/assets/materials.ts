@@ -103,12 +103,22 @@ export function registerStudioMaterials(
     );
   }
 
+  registerMaterialBrowser(server, client, "studio");
+}
+
+export function registerMaterialBrowser(
+  server: McpServer,
+  client: SoldyAPIClient,
+  surface: "studio" | "directory",
+) {
   server.registerTool(
     "get_studio_materials",
     {
       title: "Browse studio media",
       description:
-        "Browse one page of workspace images for Studio cards or Agent workflows. source=uploads reads user uploads with server-side name search; source=products returns saved Marketing products with grouped views; source=avatars browses the Marketing Studio Avatar library by all, favorites, or my; source=elements browses Recast product or avatar images (category=product or avatar) with server-side search; source=generations returns successful image-generation outputs, with search limited to that fetched page. Use has_more and page to continue. Returns usable URLs, thumbnails and source_task_id for generated images; a task ID is not a material ID. Does not upload, select or generate anything.",
+        surface === "directory"
+          ? "Browse existing workspace images from uploads, products, avatars, elements or completed tasks. Use page and has_more to continue. Search for completed images by task ID on the current page."
+          : "Browse one page of workspace images for Studio cards or Agent workflows. source=uploads reads user uploads with server-side name search; source=products returns saved Marketing products with grouped views; source=avatars browses the Marketing Studio Avatar library by all, favorites, or my; source=elements browses Recast product or avatar images (category=product or avatar) with server-side search; source=generations returns successful image-generation outputs, with search limited to that fetched page. Use has_more and page to continue. Returns usable URLs, thumbnails and source_task_id for generated images; a task ID is not a material ID. Does not upload, select or generate anything.",
       inputSchema: {
         source: z
           .enum(["uploads", "avatars", "products", "elements", "generations"])
@@ -125,7 +135,7 @@ export function registerStudioMaterials(
         openWorldHint: false,
         destructiveHint: false,
       },
-      _meta: appAndModel,
+      ...(surface === "studio" && { _meta: appAndModel }),
     },
     async ({
       source,
@@ -290,7 +300,11 @@ export function registerStudioMaterials(
                 );
             return outputs.flatMap((o, index) => {
               if (!media.safeParse(o.url).success) return [];
-              const name = `${t.prompt?.trim().slice(0, 160) || t.id}${outputs.length > 1 ? ` · ${index + 1}` : ""}`;
+              const label =
+                surface === "studio"
+                  ? t.prompt?.trim().slice(0, 160) || t.id
+                  : t.id;
+              const name = `${label}${outputs.length > 1 ? ` · ${index + 1}` : ""}`;
               if (
                 search &&
                 !`${name} ${t.id}`

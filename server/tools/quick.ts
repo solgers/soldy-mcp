@@ -10,38 +10,40 @@ import {
   registerGenerationResult,
   resultTemplate,
 } from "../ui/results.js";
-
+import {
+  quickQuery,
+  quickResolution,
+  videoResolution,
+} from "./quick-filter.js";
 import {
   persistQuickReference,
   prepareQuickReferences,
 } from "./quick-materials.js";
+import { modelCatalog, queryQuickModels, quickModels } from "./quick-models.js";
+import { quoteQuery, quoteQuick } from "./quick-quote.js";
+
+export const billingChoice = z
+  .union([
+    z.strictObject({ offer_campaign: z.string().trim().min(1) }),
+    z.strictObject({ use_credits: z.literal(true) }),
+  ])
+  .optional()
+  .describe(
+    "Pass the billing object from the approved quote. Never replace an expired free offer with credits without fresh approval.",
+  );
+
+function hasSavedIdentity(assets: Record<string, unknown> | undefined) {
+  return Object.values(assets ?? {}).some((v) =>
+    (Array.isArray(v) ? v : [v]).some(
+      (item) =>
+        isRecord(item) && ("source_type" in item || "source_id" in item),
+    ),
+  );
+}
 
 type TextBlock = { type: "text"; text: string };
 
-interface ModelParam {
-  key: string;
-  type: string;
-  required?: boolean;
-  min_count?: number;
-  values?: string[];
-  min?: number;
-  max?: number;
-  default?: unknown;
-  modes?: string[];
-}
-
-interface GenerationModelEntry {
-  id: string;
-  label: string;
-  description?: string;
-  provider: string;
-  model_id: string;
-  premium?: boolean;
-  modes?: string[] | null;
-  params?: Array<ModelParam | null> | null;
-}
-
-interface GenerationTask {
+export interface GenerationTask {
   id?: string;
   project_id?: string;
   lineage_id?: string;
@@ -93,6 +95,12 @@ function scalar(value: unknown): string {
   return String(value);
 }
 
+function hasMedia(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasMedia);
+  const url = isRecord(value) ? value.url : value;
+  return typeof url === "string" && url.trim() !== "";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -132,41 +140,34 @@ async function resolveInputAssets(
   return resolved;
 }
 
-function formatModels(kind: "video" | "image", models: GenerationModelEntry[]) {
-  if (models.length === 0) return `No ${kind} models available.`;
-
-  const lines = [
-    `${kind === "video" ? "Video" : "Image"} model registry`,
-    "",
-    "| ID | Label | Provider | Modes | Key params |",
-    "|---|---|---|---|---|",
-  ];
-
-  for (const model of models) {
-    const params = Array.isArray(model.params) ? model.params : [];
-    const modes = Array.isArray(model.modes) ? model.modes : [];
-    const keyParams = params
-      .filter(
-        (param): param is ModelParam =>
-          param !== null && (param.required || param.default !== undefined),
-      )
-      .map((param) =>
-        param.default === undefined
-          ? param.key
-          : `${param.key}=${JSON.stringify(param.default)}`,
-      )
-      .slice(0, 8)
-      .join(", ");
-    lines.push(
-      `| \`${model.id}\` | ${model.label} | ${model.provider} | ${modes.join(", ")} | ${keyParams || "-"} |`,
+// A masked edit inherits its dimensions from the first image. Keep receipts
+// intact for workspace binding. Legacy stdio sends URL strings directly.
+function maskedImageAssets(args: ImageGenerateArgs, workspaceBound: boolean) {
+  const assets = args.input_assets;
+  if (!assets || assets.image_mask_url === undefined) return assets;
+  const { image_urls: images, image_mask_url: mask } = assets;
+  if (
+    args.mode !== "image_to_image" ||
+    !Array.isArray(images) ||
+    !hasMedia(images[0])
+  )
+    throw new Error(
+      "A mask requires image_to_image with the base image first in image_urls.",
     );
-  }
-
-  lines.push("");
-  lines.push(
-    "Use the model `id` as `model`, one listed mode as `mode`, and put registry-specific values under `parameters` / `input_assets`.",
-  );
-  return lines.join("\n");
+  if (Array.isArray(mask) || !hasMedia(mask))
+    throw new Error("Supply one PNG mask in image_mask_url.");
+  const geometry = ["ratio", "image_size", "resolution", "aspect_ratio"];
+  if (
+    args.ratio !== undefined ||
+    args.image_size !== undefined ||
+    geometry.some((key) => args.parameters?.[key] !== undefined)
+  )
+    throw new Error(
+      "Omit ratio, image_size, resolution and aspect_ratio for a masked edit.",
+    );
+  if (workspaceBound) return assets;
+  const url = (item: unknown) => (isRecord(item) ? item.url : item);
+  return { ...assets, image_urls: images.map(url), image_mask_url: url(mask) };
 }
 
 function formatTask(kind: "video" | "image", task: GenerationTask): string {
@@ -207,7 +208,7 @@ function buildVideoGenerateBody(args: {
   prompt?: string;
   duration?: number;
   ratio?: string;
-  resolution?: string;
+  resolution?: string | number;
   generate_audio?: boolean;
   negative_prompt?: string;
   parameters?: Record<string, unknown>;
@@ -231,7 +232,7 @@ function buildVideoGenerateBody(args: {
   return body;
 }
 
-function buildImageGenerateBody(args: {
+interface ImageGenerateArgs {
   project_id?: string;
   model: string;
   mode: string;
@@ -243,7 +244,11 @@ function buildImageGenerateBody(args: {
   num_images?: number;
   parameters?: Record<string, unknown>;
   input_assets?: Record<string, unknown>;
-}): Record<string, unknown> {
+}
+
+function buildImageGenerateBody(
+  args: ImageGenerateArgs,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: args.model,
     mode: args.mode,
@@ -260,24 +265,126 @@ function buildImageGenerateBody(args: {
   return body;
 }
 
-export function registerGenerationTools(
-  server: McpServer,
+export async function readQuickAttempts(
   client: SoldyAPIClient,
-  workspaceBound: boolean,
-  webUrl: string,
+  media_type: "image" | "video",
+  task_id: string,
+) {
+  const response = await client.get<GenerationTask[]>(
+    `/public/project/${media_type}/lineage/${encodeURIComponent(task_id)}`,
+    client.authorizedWorkspaceId
+      ? { workspace_id: client.authorizedWorkspaceId }
+      : undefined,
+  );
+  if (response.code !== 0) throw new Error(formatApiError(response));
+  if (!Array.isArray(response.data))
+    throw new Error("Could not read the task retry history.");
+  if (
+    client.authorizedWorkspaceId &&
+    !response.data.some((task) => task.id === task_id)
+  )
+    throw new Error("Task not found in the authorized workspace.");
+  return response.data;
+}
+
+// Share workspace binding, billing and task lookup with the CLI.
+export function quickOperations(
+  client: SoldyAPIClient,
+  workspaceBound = false,
   requireImageRequestId = false,
 ) {
-  registerGenerationResult(server, webUrl);
-  const referenceHelp = workspaceBound
-    ? " Hosted references are saved to the authorized workspace before generation. To reuse a saved upload, supply {url, material_id}. An optional reference_key identifies a prompt mention."
-    : "";
-  const mediaType = z.enum(["image", "video"]);
-  const taskInput = { media_type: mediaType, task_id: z.string().min(1) };
   async function withQuickContext(
     media: "image" | "video",
     body: Record<string, unknown>,
+    billing: z.infer<typeof billingChoice>,
   ) {
-    if (!workspaceBound) return body;
+    // Group IDs and their input profiles are resolved by the API only with a
+    // Quick context. Preserve the legacy stdio request for concrete models.
+    const needsSlots =
+      media === "video" &&
+      (body.mode === "video_edit" || body.mode === "video_extend");
+    const controls = isRecord(body.parameters) ? body.parameters : {};
+    const usesWorkspace =
+      workspaceBound ||
+      !!billing ||
+      hasSavedIdentity(
+        isRecord(body.input_assets) ? body.input_assets : undefined,
+      ) ||
+      controls.draft === true;
+    if (
+      media === "video" &&
+      controls.draft === true &&
+      body.resolution === undefined &&
+      controls.resolution === undefined
+    )
+      body.resolution = "480p";
+    const needsResolution =
+      media === "video" &&
+      (body.resolution !== undefined || controls.resolution !== undefined);
+    const registry =
+      media === "video" && (!workspaceBound || needsSlots || needsResolution)
+        ? await quickModels(client, "video")
+        : [];
+    const selected = registry.find((entry) => entry.id === body.model);
+    const requiredSlots = new Set<string>();
+    if ((needsSlots || needsResolution) && typeof body.mode === "string") {
+      // Older drafts may still refer to a concrete provider ID.
+      let model = selected;
+      if (!model) {
+        const legacy = await client.get<typeof registry>(
+          "/public/video/models",
+        );
+        if (legacy.code !== 0) throw new Error(formatApiError(legacy));
+        model = legacy.data?.find((entry) => entry.id === body.model);
+      }
+      if (!model)
+        throw new Error("The selected Quick video model is unavailable.");
+      const condition =
+        needsSlots ||
+        (isRecord(body.input_assets) &&
+          Object.values(body.input_assets).some(hasMedia))
+          ? "has_reference_media"
+          : "no_reference_media";
+      const profile = model.input_profiles?.find(
+        (p) => p.mode === body.mode && (!p.when || p.when === condition),
+      );
+      const params = model.input_profiles?.length
+        ? (profile?.params ?? [])
+        : (model.params ?? []);
+      if (needsResolution) {
+        const { resolution: previous, ...rest } = controls;
+        const value = videoResolution(params, body.mode, {
+          ...controls,
+          ...body,
+        });
+        if (
+          controls.draft === true &&
+          (body.model !== "seedance-2.5" || value !== "480p")
+        )
+          throw new Error("Draft requires Seedance 2.5 at 480p.");
+        // The API's top-level resolution is string-only and overrides parameters.
+        if (typeof value === "number") {
+          delete body.resolution;
+          body.parameters = { ...rest, resolution: value };
+        } else {
+          body.resolution = value;
+          if (previous !== undefined) {
+            if (Object.keys(rest).length) body.parameters = rest;
+            else delete body.parameters;
+          }
+        }
+      }
+      for (const param of params) {
+        if (
+          needsSlots &&
+          param?.type === "file" &&
+          (param.required || (param.min_count ?? 0) > 0) &&
+          (!param.modes?.length || param.modes.includes(body.mode))
+        )
+          requiredSlots.add(param.key);
+      }
+    }
+    if (!usesWorkspace && !selected?.input_profiles?.length) return body;
     let quickProjectId: string | undefined;
     if (typeof body.project_id === "string") {
       // A caller may continue a gallery already visible in this workspace.
@@ -303,27 +410,6 @@ export function registerGenerationTools(
     const prompt =
       (typeof body.prompt === "string" ? body.prompt.trim() : "") ||
       (typeof parameters?.prompt === "string" ? parameters.prompt.trim() : "");
-    const requiredSlots = new Set<string>();
-    if (
-      media === "video" &&
-      (body.mode === "video_edit" || body.mode === "video_extend")
-    ) {
-      const registry = await client.get<GenerationModelEntry[]>(
-        "/public/video/models",
-      );
-      if (registry.code !== 0) throw new Error(formatApiError(registry));
-      const model = registry.data?.find((entry) => entry.id === body.model);
-      if (!model)
-        throw new Error("The selected Quick video model is unavailable.");
-      for (const param of model.params ?? []) {
-        if (
-          param?.type === "file" &&
-          (param.required || (param.min_count ?? 0) > 0) &&
-          (!param.modes?.length || param.modes.includes(body.mode))
-        )
-          requiredSlots.add(param.key);
-      }
-    }
     const refs = await prepareQuickReferences(
       isRecord(body.input_assets) ? body.input_assets : undefined,
       requiredSlots,
@@ -331,7 +417,7 @@ export function registerGenerationTools(
       (url, kind) => {
         if (media === "image" && requireImageRequestId) {
           throw new Error(
-            "Save hosted image references to the workspace first. Pass each upload receipt's material_id and URL so the same reference is available on retry.",
+            "Save hosted image references only if missing. Pass {url, material_id} from each workspace receipt, including the mask.",
           );
         }
         return persistQuickReference(client, url, kind);
@@ -344,6 +430,7 @@ export function registerGenerationTools(
       ...(quickProjectId && { quick_generation_project_id: quickProjectId }),
       quick_generation_context: {
         version: 2,
+        ...billing,
         media_type: media,
         workspace_id: workspaceId,
         ...(quickProjectId && { project_id: quickProjectId }),
@@ -360,27 +447,10 @@ export function registerGenerationTools(
     };
   }
 
-  async function readAttempts(media_type: "image" | "video", task_id: string) {
-    const response = await client.get<GenerationTask[]>(
-      `/public/project/${media_type}/lineage/${encodeURIComponent(task_id)}`,
-      client.authorizedWorkspaceId
-        ? { workspace_id: client.authorizedWorkspaceId }
-        : undefined,
-    );
-    if (response.code !== 0) throw new Error(formatApiError(response));
-    if (!Array.isArray(response.data))
-      throw new Error("Could not read the task retry history.");
-    if (
-      client.authorizedWorkspaceId &&
-      !response.data.some((task) => task.id === task_id)
-    )
-      throw new Error("Task not found in the authorized workspace.");
-    return response.data;
-  }
-
   async function readTask(media_type: "image" | "video", task_id: string) {
     // The status endpoint can poll a provider. Verify membership first.
-    if (client.authorizedWorkspaceId) await readAttempts(media_type, task_id);
+    if (client.authorizedWorkspaceId)
+      await readQuickAttempts(client, media_type, task_id);
     const resp = await client.get<GenerationTask>(
       `/public/project/${media_type}/task/${encodeURIComponent(task_id)}`,
       client.authorizedWorkspaceId
@@ -391,35 +461,116 @@ export function registerGenerationTools(
     return resp.data;
   }
 
+  async function submit(
+    media: "image" | "video",
+    body: Record<string, unknown>,
+    billing: z.infer<typeof billingChoice>,
+    requestId?: string,
+  ) {
+    const prepared = await withQuickContext(media, body, billing);
+    return client.post<GenerationTask>(
+      `/public/project/${media}/generate`,
+      requestId
+        ? { ...prepared, idempotency_key: `mcp:${requestId}` }
+        : prepared,
+    );
+  }
+  return { readTask, submit };
+}
+
+export function registerGenerationTools(
+  server: McpServer,
+  client: SoldyAPIClient,
+  workspaceBound: boolean,
+  webUrl: string,
+  requireImageRequestId = false,
+) {
+  registerGenerationResult(server, webUrl);
+  const referenceHelp =
+    " For saved uploads use {url, material_id}. For existing products, avatars, setups or Quick outputs use {url, source_type, source_id} with product, avatar, setup or generation. Optional product_urls selects extra product views. output_index selects a generated output. reference_key binds a prompt mention.";
+  const mediaType = z.enum(["image", "video"]);
+  const taskInput = { media_type: mediaType, task_id: z.string().min(1) };
+  const { readTask, submit } = quickOperations(
+    client,
+    workspaceBound,
+    requireImageRequestId,
+  );
+
   server.registerTool(
     "get_quick_models",
     {
       description:
-        "List the enabled Quick Generator models, modes and parameters for the requested media type. Use the returned IDs when configuring create_image or create_video.",
-      inputSchema: { media_type: mediaType },
+        "Read the live Quick catalog. Supply the user's explicit constraints together to filter compatible models and modes, with exclusion reasons. Omit filters to browse, or pass model for details. Duration is output seconds. No generation or charge.",
+      inputSchema: quickQuery.extend({
+        include_styles: z
+          .boolean()
+          .optional()
+          .describe(
+            "Include available Soul 2 style IDs and previews for image generation.",
+          ),
+      }),
       annotations: {
         readOnlyHint: true,
         openWorldHint: false,
         destructiveHint: false,
       },
     },
-    async ({ media_type }) => {
-      const resp = await client.get<GenerationModelEntry[]>(
-        `/public/${media_type}/models`,
-      );
-      if (resp.code !== 0 || !resp.data)
-        return errorResult(formatApiError(resp));
-      return textResult(formatModels(media_type, resp.data));
+    async ({ include_styles, ...query }) => {
+      const catalog = await queryQuickModels(client, query);
+      const result = modelCatalog(query.media_type, catalog);
+      if (!include_styles) return result;
+      if (
+        query.media_type !== "image" ||
+        !catalog.models.some(
+          (m) =>
+            m.provider === "higgsfield" || (m.template_id ?? m.id) === "soul-2",
+        )
+      )
+        return errorResult(
+          "Select an available Soul 2 image model for styles.",
+        );
+      const response = await client.get("/public/project/image/soul2/styles");
+      if (response.code !== 0) return errorResult(formatApiError(response));
+      const styles = z
+        .array(
+          z.object({
+            id: z.string(),
+            name: z.string(),
+            description: z.string().optional(),
+            preview_url: z.string().optional(),
+          }),
+        )
+        .parse(response.data);
+      return {
+        content: [...result.content, textBlock(jsonBlock({ styles }))],
+        structuredContent: { ...result.structuredContent, styles },
+      };
     },
+  );
+
+  server.registerTool(
+    "get_quick_quote",
+    {
+      description:
+        "Check Quick pricing, available credits and free limits for one configuration without submitting. Supply the exact model, mode, settings and reference slots. Use the returned billing choice only after approval.",
+      inputSchema: quoteQuery,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
+    },
+    async (query) => quoteQuick(client, query),
   );
 
   server.tool(
     "create_video",
-    "Submit a unified Quick Generation video task via /public/project/video/generate. A product ad made from a Quick output image belongs in Marketing Studio. A price inquiry never calls this submission tool. Call get_quick_models (media_type=video) first when you need valid model/mode/parameter combinations.",
+    "Submit a unified Quick Generation video task via /public/project/video/generate. A product ad made from a Quick output image belongs in Marketing Studio. A price inquiry never calls this submission tool. Read get_quick_models (media_type=video) for each new setup or change in inputs. Use the requested seconds when supported and ask before changing an explicit choice.",
     {
+      billing: billingChoice,
       model: z
         .string()
-        .describe("Model registry id, e.g. seedance-2.0 or kling-2.6."),
+        .describe("Current Quick model ID from get_quick_models."),
       mode: z
         .string()
         .describe(
@@ -432,9 +583,15 @@ export function registerGenerationTools(
           "Optional vproj_* gallery project id. Omit to create a new gallery unit.",
         ),
       prompt: z.string().optional(),
-      duration: z.number().int().optional(),
+      duration: z
+        .number()
+        .int()
+        .optional()
+        .describe(
+          "Output seconds. Preserve the requested duration when supported by the selected mode and input profile in get_quick_models. Never silently shorten to the default.",
+        ),
       ratio: z.string().optional(),
-      resolution: z.string().optional(),
+      resolution: quickResolution,
       generate_audio: z.boolean().optional(),
       negative_prompt: z.string().optional(),
       parameters: JSON_OBJECT_SCHEMA.optional().describe(
@@ -448,20 +605,19 @@ export function registerGenerationTools(
     async (args) => {
       let inputAssets: Record<string, unknown> | undefined;
       try {
-        inputAssets = workspaceBound
-          ? args.input_assets
-          : await resolveInputAssets(client, args.input_assets);
+        inputAssets =
+          workspaceBound || hasSavedIdentity(args.input_assets)
+            ? args.input_assets
+            : await resolveInputAssets(client, args.input_assets);
       } catch (err) {
         return errorResult(
           `Failed to process input assets: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-      const resp = await client.post<GenerationTask>(
-        "/public/project/video/generate",
-        await withQuickContext(
-          "video",
-          buildVideoGenerateBody({ ...args, input_assets: inputAssets }),
-        ),
+      const resp = await submit(
+        "video",
+        buildVideoGenerateBody({ ...args, input_assets: inputAssets }),
+        args.billing,
       );
       if (resp.code !== 0 || !resp.data) {
         return errorResult(formatApiError(resp));
@@ -482,6 +638,7 @@ export function registerGenerationTools(
         .describe(
           "UUID for one approved image submission. Keep it unchanged on retries.",
         ),
+      billing: billingChoice,
       model: z
         .string()
         .describe("Model registry id, e.g. gpt-image-2 or gemini-3-pro-image."),
@@ -506,7 +663,7 @@ export function registerGenerationTools(
         "Registry-specific scalar parameters. Top-level fields above override duplicates.",
       ),
       input_assets: JSON_OBJECT_SCHEMA.optional().describe(
-        `Registry-specific media slots such as image_urls.${referenceHelp}`,
+        `Use image_urls for ordered references. For models with supports_image_mask, put the base image first and pass a single image_mask_url separately. Omit size and ratio for masked edits.${requireImageRequestId && workspaceBound ? " Use saved workspace receipts for every image and mask." : ""}${referenceHelp}`,
       ),
     },
     { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
@@ -522,22 +679,23 @@ export function registerGenerationTools(
       }
       let inputAssets: Record<string, unknown> | undefined;
       try {
-        inputAssets = workspaceBound
-          ? args.input_assets
-          : await resolveInputAssets(client, args.input_assets);
+        const saved =
+          workspaceBound ||
+          hasSavedIdentity(args.input_assets) ||
+          !!args.billing;
+        const assets = maskedImageAssets(args, saved);
+        inputAssets = saved ? assets : await resolveInputAssets(client, assets);
       } catch (err) {
         return errorResult(
           `Failed to process input assets: ${err instanceof Error ? err.message : String(err)}`,
         );
       }
-      const body = await withQuickContext(
-        "image",
-        buildImageGenerateBody({ ...args, input_assets: inputAssets }),
-      );
       try {
-        const resp = await client.post<GenerationTask>(
-          "/public/project/image/generate",
-          request_id ? { ...body, idempotency_key: `mcp:${request_id}` } : body,
+        const resp = await submit(
+          "image",
+          buildImageGenerateBody({ ...args, input_assets: inputAssets }),
+          args.billing,
+          request_id,
         );
         if (resp.code !== 0 || !resp.data) {
           return errorResult(formatApiError(resp));
@@ -630,7 +788,7 @@ export function registerGenerationTools(
             "Use task_id with media_type and optional include_attempts, or omit task_id to browse with filters.",
           );
         const items = include_attempts
-          ? await readAttempts(media_type, task_id)
+          ? await readQuickAttempts(client, media_type, task_id)
           : [await readTask(media_type, task_id)];
         const payload = { items, total_count: items.length, page: 1 };
         return {
@@ -687,7 +845,43 @@ export function registerGenerationTools(
     },
   );
 
-  if (workspaceBound) return;
+  const derivedAnnotations = {
+    readOnlyHint: false,
+    openWorldHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+  };
+  async function derive(
+    media: "image" | "video",
+    task_id: string,
+    action: "retry" | "finalize-draft",
+  ) {
+    if (workspaceBound) await readQuickAttempts(client, media, task_id);
+    const resp = await client.post<GenerationTask>(
+      `/public/project/${media}/${action}`,
+      { task_id },
+    );
+    if (resp.code !== 0 || !resp.data?.id)
+      return errorResult(formatApiError(resp));
+    return {
+      ...textResult(formatTask(media, resp.data)),
+      structuredContent: {
+        media_type: media,
+        task_id: resp.data.id,
+        status: resp.data.status,
+      },
+    };
+  }
+  server.registerTool(
+    "finalize_quick_draft",
+    {
+      description:
+        "Generate a final 1080p Quick video from an owned completed Seedance draft. Starts a new task and can spend credits. Require explicit approval.",
+      inputSchema: { task_id: taskInput.task_id },
+      annotations: derivedAnnotations,
+    },
+    async ({ task_id }) => derive("video", task_id, "finalize-draft"),
+  );
 
   server.registerTool(
     "retry_quick_task",
@@ -695,21 +889,8 @@ export function registerGenerationTools(
       description:
         "Retry an eligible terminal Quick Generator task. This starts a new attempt and can spend credits. Returns the new task ID in the original lineage.",
       inputSchema: taskInput,
-      annotations: {
-        readOnlyHint: false,
-        openWorldHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-      },
+      annotations: derivedAnnotations,
     },
-    async ({ media_type, task_id }) => {
-      const resp = await client.post<GenerationTask>(
-        `/public/project/${media_type}/retry`,
-        { task_id },
-      );
-      if (resp.code !== 0 || !resp.data)
-        return errorResult(formatApiError(resp));
-      return textResult(formatTask(media_type, resp.data));
-    },
+    async ({ media_type, task_id }) => derive(media_type, task_id, "retry"),
   );
 }

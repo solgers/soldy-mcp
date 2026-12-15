@@ -1,8 +1,52 @@
-# Soldy MCP
+# Soldy CLI and MCP
 
 Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Context Protocol (MCP). Create product video ads in Marketing Studio, remake a reference clip in Recast Studio, or choose an opening in Hooks Studio. Quick generates images and videos directly.
 
-[Connect to the remote MCP server](https://soldy.ai/mcp) or run the `@soldy_ai/mcp` package locally over stdio.
+[Connect to the remote MCP server](https://soldy.ai/mcp) or start a local stdio server with `npx -y @soldy_ai/cli mcp`.
+
+## Soldy CLI
+
+Install with Node.js 20 or later.
+
+```sh
+npm install -g @soldy_ai/cli
+soldy auth login
+soldy auth status
+soldy models image
+soldy models video
+```
+
+Use a model ID from the list. If you can access multiple workspaces, include
+`--workspace ID` from the status output.
+
+```sh
+soldy image "A silver camera on blue velvet" --model MODEL_ID
+soldy video "Slowly pan across a sunlit desk" --model MODEL_ID
+```
+
+These commands return a quote. Review the workspace, settings and cost before
+repeating the same command with `--confirm N`, where N is the estimated credit
+amount. Use 0 for a free generation. If the estimate changes, review a new quote.
+The response includes a task ID. Run `soldy task image TASK_ID` or
+`soldy task video TASK_ID` to check progress. For an interrupted image submission,
+reuse the printed `--request-id` with the same inputs. Check your project history
+before repeating a video submission.
+
+Browser login shares the local Soldy credential with the stdio server.
+`soldy auth logout` removes the saved key for this API on this device.
+It does not revoke keys or clear the optional SOLDY_API_KEY environment variable.
+Keep credentials out of prompts.
+
+Use `soldy mcp` as a local stdio server in a compatible assistant.
+For Hermes, sign in first and run these commands in the same local profile.
+
+```sh
+hermes mcp add soldy --command soldy --args mcp
+hermes skills install solgers/soldy-mcp/skills/soldy
+```
+
+Review the requested tools and skill before enabling them. After connecting,
+ask Hermes to create an image or video with Soldy.
 
 ## Repository layout
 
@@ -16,7 +60,7 @@ Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Con
 | `server/tools/marketing/` | Marketing and Hooks catalog tools, creation card and generation |
 | `server/tools/recast/` | Published catalog, showcase card, reference-video import, quoting and generation |
 | `server/tools/assets/` | Product/avatar libraries and shared Studio material upload/picker tools |
-| `server/tools/{quick,workspace}.ts` | Direct image/video generation and workspace selection |
+| `server/tools/{quick,quick-models,quick-filter,workspace}.ts` | Direct image/video generation and workspace selection |
 | `server/ui/` | Shared HTML loading, result-card registration and web links |
 | `server/instructions.ts` | Server routing and execution boundaries |
 | `web/src/{marketing,recast}/` | Studio-specific browser markup, scripts and previews |
@@ -108,10 +152,8 @@ URL for your environment, then open `/mcp` to authorize. Complete Soldy login,
 choose an organization/workspace, then allow the connection. Deny returns
 `access_denied` to the same client. Reauthorize to change workspaces.
 The scoped connection exposes template browsing, Recast examples, image/video
-model discovery, workspace task reads and Quick Generation v2 creation. Use
-public HTTP(S) URLs in the existing `input_assets` slots. For remote Quick
-generation, Soldy uploads each reference and saves it in the authorized
-workspace before submitting the task. A saved upload can be reused with
+model discovery, workspace task reads, quotes and Quick Generation v2 creation. Use
+public HTTP(S) URLs in the existing `input_assets` slots. Use `get_quick_quote` with the chosen model, mode, parameters and reference slots to check the current estimate and any free duration limit. Pass the approved billing choice to creation. Reuse existing products, avatars, setups and outputs with `source_type`, `source_id` and `url` in each input slot. A saved upload can be reused with
 `{ "url": "...", "material_id": "mlib_..." }`. A failed upload stops
 submission. Files already saved remain in the workspace. The local API-key
 transport keeps its existing input behavior. Generation uses the organization's credits.
@@ -132,13 +174,23 @@ Call `open_recast_showcases` to browse published Studio templates from the confi
 
 
 
+### Claude web
+
+The **Add to Claude** button on the [Soldy website](https://soldy.ai/mcp)
+adds the full custom connector. It supports creation after authorization.
+
+The separate [read-only connector](config-examples/claude-directory.md) is
+being prepared for directory review. It can browse media, templates and models
+and check saved task status. It uses `/mcp/claude` on the same host and
+deployment as `/mcp`. Each endpoint requires its own workspace grant.
+
 ### Optional creative workflow skill
 
 After connecting the server, you can install the `soldy` skill for guidance on
 using Soldy's creative tools. Run the installer and select `soldy`.
 
 ```bash
-npx skills add https://github.com/solgers/soldy-mcp
+npx skills add solgers/soldy-mcp --skill soldy
 ```
 
 ### Codex and Cursor plugins (hosted OAuth)
@@ -177,6 +229,10 @@ To publish, run `bun test tests/gemini-extension.test.ts`, then attach the follo
 tar -czf soldy-gemini.tar.gz -C config-examples/gemini gemini-extension.json
 ```
 
+### DeepSeek Harness
+
+Use the [Soldy community bundle](config-examples/deepseek/README.md) with the Desktop or Web profile. The bundle runs a pinned Soldy CLI via `npx`. Start by listing `mcp__soldy__` tools without calling them.
+
 ### OpenClaw (ClawHub bundle)
 
 See the [OpenClaw connection guide](config-examples/clawhub/README.md) for OAuth setup and a read-only check. To build a bundle locally with Node.js and `zip`, run this from the package directory and choose an unused output path.
@@ -198,7 +254,7 @@ Add this entry to `claude_desktop_config.json`, `.cursor/mcp.json` or
   "mcpServers": {
     "soldy": {
       "command": "npx",
-      "args": ["-y", "@soldy_ai/mcp"]
+      "args": ["-y", "@soldy_ai/cli", "mcp"]
     }
   }
 }
@@ -207,10 +263,10 @@ Add this entry to `claude_desktop_config.json`, `.cursor/mcp.json` or
 ### Claude Code or Codex (stdio)
 
 ```bash
-claude mcp add soldy -- npx -y @soldy_ai/mcp
+claude mcp add soldy -- npx -y @soldy_ai/cli mcp
 ```
 
-For Codex, use `codex mcp add soldy -- npx -y @soldy_ai/mcp`.
+For Codex, use `codex mcp add soldy -- npx -y @soldy_ai/cli mcp`.
 
 ## Legacy stdio authentication
 
@@ -229,9 +285,34 @@ Two one-shot generation paths — no projects, no conversational agent.
 
 **Quick Create** (provider-agnostic direct render)
 
-- Generate video tasks with Seedance 2.0 / Seedance 2.0 Fast / Seedance 2.0 Mini / Kling 2.6 / MiniMax H3
-- Generate image tasks with GPT Image 2 / Nano Banana Pro / Nano Banana 2 (Gemini)
-- Submit prompts + reference media, then poll, list, retry, or delete tasks
+Call `get_quick_models` with `media_type` alone to browse the current account's
+catalog. Add an exact `model` ID for details. To check a proposed setup, send
+the known constraints together in one read-only call.
+
+```json
+{
+  "media_type": "video",
+  "mode": "references",
+  "duration": 30,
+  "ratio": "9:16",
+  "inputs": { "image": 3, "video": 1 }
+}
+```
+
+For video, pass `resolution` as a pixel height or a model label. Filtering and
+submission use the selected mode and reference profile to resolve the exact
+catalog value. Unsupported resolutions are rejected before generation.
+
+Each call reads the same published registry as Quick. A matching model must
+support the requested controls in a single mode and input profile. Supply
+additional scalar controls in `parameters`. Pass `inputs: {}` for text alone,
+or omit `inputs` if the reference counts are unknown. The result lists matching
+`models` and, for filtered searches, `exclusions` with reasons. The read-only
+Claude directory keeps its `items` response and exposes a subset of controls.
+
+Use the returned settings and actual reference files for an approved
+submission. Discovery checks catalog constraints only. It does not inspect
+files, check account benefits, quote credits or reserve a generation.
 
 **Marketing Studio** (template-driven Video Ads)
 
@@ -256,8 +337,8 @@ stdio entry points. Configure only the credentials for the entry point in use.
 
 | Command                     | Connection                                                                                                 | Tools                                                                                                                                                 |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `soldy-recast-mcp`          | `SOLDY_API_URL` and a user-scoped `SOLDY_API_KEY`. Set `SOLDY_WEB_URL` to the web origin for result links. | List and read published templates, create a task using a workspace product or avatar, read status, cost and result links.                             |
-| `soldy-recast-internal-mcp` | `SOLDY_ADMIN_API_URL` and a personal `SOLDY_API_KEY` (legacy admin session tokens are also supported).     | Sync and inspect feeds, submit share links, read candidates, list available workspaces, start an evaluation, read its report and retry a failed slot. |
+| `soldy recast-mcp`          | `SOLDY_API_URL` and a user-scoped `SOLDY_API_KEY`. Set `SOLDY_WEB_URL` to the web origin for result links. | List and read published templates, create a task using a workspace product or avatar, read status, cost and result links.                             |
+| `soldy recast-internal-mcp` | `SOLDY_ADMIN_API_URL` and a personal `SOLDY_API_KEY` (legacy admin session tokens are also supported).     | Sync and inspect feeds, submit share links, read candidates, list available workspaces, start an evaluation, read its report and retry a failed slot. |
 
 For a local checkout, start `node dist/recast-product.js` or
 `node dist/recast-internal.js`. Set the product API origin to
@@ -310,7 +391,7 @@ Refresh the client tool catalog after upgrading. The following old names are rep
 
 `upload_material` accepts image, video or audio from a host-provided downloadable attachment or public HTTPS URL, and local paths only on local stdio. Read `references/material.md` for source selection and Studio handoff. It returns a material ID and URL without creating an Avatar or product object. Multiple photos of one product occupy one product slot using `url` and `additional_urls`.
 
-Workspace-bound OAuth exposes `create_avatar` (one portrait attachment or HTTPS image in the granted workspace), `get_avatars`, `parse_product_url` and `delete_quick_task` with server-enforced workspace restrictions. Local-file library creation, organization-wide private Hooks, unscoped Marketing history, workspace switching, task retries, and destructive library operations remain unavailable to that grant. Enabling those requires an explicit permission and resource-scope contract, not removal of the authorization boundary. Quick deletion checks the actual task and parent project against the approved workspace, then uses the website deletion handler. Running tasks and unsettled image charges remain protected. API and MCP deployments must both be updated for these remote routes.
+Workspace-bound OAuth exposes `create_avatar` (one portrait attachment or HTTPS image in the granted workspace), `get_avatars`, `parse_product_url` and `delete_quick_task` with server-enforced workspace restrictions. Local-file library creation, organization-wide private Hooks, unscoped Marketing history, workspace switching and destructive library operations remain unavailable to that grant. Enabling those requires an explicit permission and resource-scope contract, not removal of the authorization boundary. Quick deletion, retry and draft finalization check the actual task and parent project against the approved workspace, then use the website handlers. Running tasks and unsettled image charges remain protected. API and MCP deployments must both be updated for these remote routes.
 
 Query tools use `get_*`; creation tools use `create_*`. Collections use plural nouns and individual quotes use singular `quote`. `get_avatars` always returns `items`, including an exact `avatar_id` lookup. UI opening tools retain `open_*` / `show_*`.
 

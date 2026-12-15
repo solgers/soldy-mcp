@@ -56,19 +56,14 @@ async function main() {
   const [client, address] = process.argv.slice(2);
   if (client !== "codex" && client !== "claude")
     throw new Error(
-      "Usage: soldy-recast-connect <codex|claude> <admin-api-origin>",
+      "Usage: soldy recast-connect <codex|claude> <admin-api-origin>",
     );
   const url = adminOrigin(address);
   const key = await readKey();
   if (!key.startsWith("sk_"))
     throw new Error("Expected a Soldy personal API key.");
   const name = "soldy-recast-admin";
-  const args = [
-    "-y",
-    "--package",
-    "@soldy_ai/mcp@latest",
-    "soldy-recast-internal-mcp",
-  ];
+  const args = ["-y", "@soldy_ai/cli@latest", "recast-internal-mcp"];
   const env = { SOLDY_ADMIN_API_URL: url.origin, SOLDY_API_KEY: key };
   const command =
     client === "codex"

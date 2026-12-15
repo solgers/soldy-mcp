@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 
 export type Usage = (
-  event: "mcp.session.connected" | "mcp.tool.requested",
+  event: "mcp.session.connected" | "mcp.tool.requested" | "mcp.tool.completed",
   distinctId: string,
-  properties: Record<string, string>,
+  properties: Record<string, string | number>,
 ) => void;
 
 // Only registered, known tool names may leave the server. Never send arbitrary RPC names or arguments.
@@ -33,6 +34,8 @@ const groups = {
   hooks: ["get_hook_presets", "open_hook_presets"],
   quick: [
     "get_quick_models",
+    "get_quick_quote",
+    "finalize_quick_draft",
     "create_image",
     "create_video",
     "open_quick_result",
@@ -69,6 +72,9 @@ export function mcpAgent(name = "") {
   if (/claude/i.test(name)) return "claude";
   if (/chatgpt/i.test(name)) return "chatgpt";
   if (/cursor/i.test(name)) return "cursor";
+  if (/hermes/i.test(name)) return "hermes";
+  if (/deepseek/i.test(name)) return "deepseek";
+  if (/openai/i.test(name)) return "openai";
   return "other";
 }
 export function toolUsage(name: unknown, input: unknown) {
@@ -87,9 +93,9 @@ export function toolUsage(name: unknown, input: unknown) {
       name,
     )
       ? "readback"
-      : /^get_(marketing|recast)_quote$/.test(name)
+      : /^get_(marketing|recast|quick)_quote$/.test(name)
         ? "estimate"
-        : /^(create_(marketing|recast)_video|create_image|create_video|retry_quick_task)$/.test(
+        : /^(create_(marketing|recast)_video|create_image|create_video|retry_quick_task|finalize_quick_draft)$/.test(
               name,
             )
           ? "generate"
@@ -110,24 +116,83 @@ export function toolUsage(name: unknown, input: unknown) {
     /^(mktpl|rctpl)_[a-zA-Z0-9]{1,48}$/.test(preset)
   )
     props.preset_id = preset;
+  if (name === "upload_ticket") props.upload_stage = "ticket";
+  if (
+    ["upload_material", "upload_complete", "upload_studio_material"].includes(
+      name,
+    )
+  )
+    props.upload_stage = "save";
+  if (name === "upload_ticket" || name === "upload_complete")
+    props.upload_method = "direct";
+  if (name === "upload_studio_material") props.upload_method = "card";
+  if (name === "upload_material")
+    props.upload_method =
+      "file" in args ? "file" : "source_url" in args ? "url" : "unknown";
   return props;
 }
+
+type Attribution = {
+  agent: ReturnType<typeof mcpAgent>;
+  connected: boolean;
+  touched: number;
+};
+
+// Stateless HTTP creates a transport per POST. Retain only an allowlisted
+// family per hashed authorization, never the bearer, client name or tokens.
+export function grantAttribution(now = Date.now) {
+  const grants = new Map<string, Attribution>();
+  return (identity: string, userAgent?: string) => {
+    const key = createHash("sha256").update(identity).digest("hex");
+    const touched = now();
+    const prior = grants.get(key);
+    const entry: Attribution = prior ?? {
+      agent: "other",
+      connected: false,
+      touched,
+    };
+    if (touched - entry.touched >= 30 * 60_000) entry.connected = false;
+    if (entry.agent === "other") entry.agent = mcpAgent(userAgent);
+    entry.touched = touched;
+    grants.delete(key);
+    grants.set(key, entry);
+    if (grants.size > 4096) grants.delete(grants.keys().next().value ?? "");
+    return entry;
+  };
+}
+
 export function observeUsage(
   server: McpServer,
   transport: StreamableHTTPServerTransport,
   subject: string,
   capture: Usage,
+  source: Attribution = { agent: "other", connected: false, touched: 0 },
 ) {
   const distinctId = `mcp:${createHash("sha256").update(subject).digest("hex")}`;
-  const agent = () => mcpAgent(server.server.getClientVersion()?.name);
-  let connected = false;
   server.server.oninitialized = () => {
-    if (connected) return;
-    connected = true;
-    capture("mcp.session.connected", distinctId, { agent: agent() });
+    if (source.connected) return;
+    source.connected = true;
+    capture("mcp.session.connected", distinctId, { agent: source.agent });
   };
+  // Scope request IDs to the transport. Clients can reuse the same ID on
+  // separate POSTs and complete multiple calls out of order.
+  const pending = new Map<
+    string | number,
+    { started: number; props: Record<string, string> }
+  >();
   const dispatch = transport.onmessage;
   transport.onmessage = (message, extra) => {
+    if (
+      "method" in message &&
+      message.method === "initialize" &&
+      isInitializeRequest(message)
+    ) {
+      const agent = mcpAgent(message.params.clientInfo.name);
+      if (agent !== "other" && agent !== source.agent) {
+        source.agent = agent;
+        source.connected = false;
+      }
+    }
     if (
       "method" in message &&
       message.method === "tools/call" &&
@@ -137,12 +202,34 @@ export function observeUsage(
         message.params?.name,
         message.params?.arguments,
       );
-      if (properties)
-        capture("mcp.tool.requested", distinctId, {
-          agent: agent(),
-          ...properties,
-        });
+      if (properties) {
+        const props = { agent: source.agent, ...properties };
+        pending.set(message.id, { started: performance.now(), props });
+        capture("mcp.tool.requested", distinctId, props);
+      }
     }
     dispatch?.(message, extra);
+  };
+  const send = transport.send.bind(transport);
+  transport.send = (message, options) => {
+    if (("error" in message || "result" in message) && message.id != null) {
+      const call = pending.get(message.id);
+      if (call) {
+        pending.delete(message.id);
+        const error =
+          "error" in message
+            ? "rpc_error"
+            : message.result.isError === true
+              ? "tool_error"
+              : undefined;
+        capture("mcp.tool.completed", distinctId, {
+          ...call.props,
+          duration_ms: Math.round(performance.now() - call.started),
+          outcome: error ? "failure" : "success",
+          ...(error ? { error_type: error } : {}),
+        });
+      }
+    }
+    return send(message, options);
   };
 }

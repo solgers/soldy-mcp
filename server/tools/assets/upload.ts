@@ -25,7 +25,7 @@ export function registerMaterialUpload(
     {
       title: "Upload material",
       description:
-        "Upload one user-supplied image, video or audio into the authorized workspace. Follow references/material.md for source selection. Supply exactly one host file, HTTPS source_url or local_path (local stdio only). Limits: image 8 MiB (JPG, PNG, WebP), video 400 MiB, audio 100 MiB. Reuse the returned material receipt in the appropriate Studio slot. Uploading does not create a Product, Avatar, Recast reference or generation task. For Recast original videos, use upload_recast_video for reference validation.",
+        "Upload one user-supplied image, video or audio into the authorized workspace. Follow references/material.md for source selection. Supply exactly one host file, HTTPS source_url or local_path (local stdio only). Limits: image 8 MiB (JPG, PNG, WebP), video 400 MiB, audio 100 MiB. Reuse a valid workspace receipt by default. A fresh upload creates a new copy. Honor explicit re-upload requests and check uncertain outcomes before retrying. Uploading does not create a Product, Avatar, Recast reference or generation task. For Recast original videos, use upload_recast_video for reference validation.",
       inputSchema: {
         media_type: z.enum(["image", "video", "audio"]).default("image"),
         file: hostFile.optional(),

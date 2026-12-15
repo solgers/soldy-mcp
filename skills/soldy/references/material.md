@@ -14,7 +14,7 @@ A fallback to the creation panel includes a short chat explanation of the unread
 
 Apply the following rules in order. A visible attachment does not prove that the remote server can download it.
 
-1. Honor an explicit source or transfer method. If it cannot be used, explain the blocker and stop before switching methods. Otherwise reuse a matching Soldy material or result in the selected workspace. Use `get_studio_materials` to resolve library references.
+1. Honor an explicit source or transfer method. If it cannot be used, explain the blocker and stop before switching methods. By default, reuse a valid receipt for the same file in the selected workspace. If the user explicitly requests a fresh upload, the content changed or the saved file is confirmed unavailable, upload that file again. Keep the other receipts. A matching filename alone does not establish identity. Use `get_studio_materials` to resolve library references.
 2. Resolve the requested file from the attachment, supplied path or named folder. For a filename alone, look for that exact name in the relevant location. Match available size, preview or checksum and ask if multiple candidates remain. Do not substitute an unrelated local file or a third-party URL.
 3. **Prefer direct upload** for a readable local file when the host can PUT raw bytes and the connection exposes both `upload_ticket` and `upload_complete`. This takes priority over host file forwarding. Use the fallback table only if direct transfer is unavailable or definitively failed and the user did not require it.
 
@@ -44,11 +44,11 @@ Choose the first supported source below. Preserve successful uploads and draft c
 
 Follow the host’s exposed `file` schema. Never pass a local path as `source_url`, invent attachment fields, request OAuth tokens or use browser automation as a fallback.
 
-Reuse an existing successful receipt instead of uploading twice. If the tool rejects a format or size, explain that restriction; manually selecting the same invalid file will not fix it. On an uncertain timeout, resolve the existing upload before retrying. Fall back only after an actual failure or an observed absence of a supported source, preserving successful assets and the draft.
+Each upload_material call can create a new copy. After a timeout or disconnect, check the workspace for the original upload before retrying. For images, use get_studio_materials with source=uploads and verify the match. Retry only the failed file after a confirmed transient failure. If generation rejects a parameter, correct the request using the existing receipts.
 
 Examples:
 - Direct PUT is unavailable, a remote plugin exposes `file: string`, and a product image has a readable local path: call `upload_material(file: path)`, then use the uploaded URL with create_product and bind the saved product to Marketing Product. Do not open an empty Product slot and ask for the same image.
-- Five product views and one presenter: upload each readable attachment once, group the five product URLs into one product, and bind the presenter separately.
+- Five product views and one presenter: reuse existing receipts, upload only missing files, group the five product URLs into one product, and bind the presenter separately.
 - A remote tool exposes only a file object, and the host supplies neither that object nor a usable URL: preserve the draft and explain the exact missing input; do not fabricate `download_url`.
 
 Use the tools exposed by the current connection. If a tool name is missing, refresh the connection's tool catalog before concluding that the service lacks the capability. Do not silently use another server, account or workspace.
@@ -57,7 +57,7 @@ Use the tools exposed by the current connection. If a tool name is missing, refr
 
 `upload_material` accepts exactly one source. Select `media_type` as `image` (default), `video`, or `audio`. Images support JPG, PNG and WebP up to 8 MiB; the transfer limits are 400 MiB for video and 100 MiB for audio. The downstream Studio can impose additional format, duration, resolution or model restrictions.
 
-An upload returns `material` with `id`, `url`, `name`, `media_type` and `status: uploaded`. This receipt means the file was stored and registered in the selected workspace. It does not create a reusable Product or Avatar, validate a Recast reference, create a generation task, or authorize generation. Reuse this receipt on subsequent edits.
+An upload returns `material` with `id`, `url`, `name`, `media_type` and `status: uploaded`. This receipt means the file was stored and registered in the selected workspace. It does not create a reusable Product or Avatar, validate a Recast reference, create a generation task, or authorize generation. Reuse this receipt by default on subsequent edits.
 
 - Marketing: put the product in `products` and the selected person in `presenters`. Multiple views of one product use one entry with a main `url` and `additional_urls`. Override only the user-specified roles; preserve the selected template's prompt, Hook and other defaults. A missing presenter does not clear a product.
 - Recast original: Reuse an already validated reference. Otherwise, after either `upload_complete` or `upload_material`, pass the returned `material.url` to `upload_recast_video(source_url)` for validation. This is a separate import step. Do not resend local bytes. If processing, check `get_recast_reference` and wait for a ready `template_id` before calling `open_recast_studio`. If the original is unreadable or validation fails, explain the actual limitation and preserve the draft. Use an original-video selection control only if the current connection exposes one; otherwise ask for a readable attachment or explain the existing Recast website entry without opening a browser automatically. Do not invent a ready template ID, open an unrelated showcase, or change/trim the video without permission.

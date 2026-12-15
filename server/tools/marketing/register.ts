@@ -40,7 +40,7 @@ import { registerMarketingStudio } from "./studio.js";
 
 // --- Live catalog shapes (subset of the API response we actually use) ------
 
-interface MarketingTemplateRow {
+export interface MarketingTemplateRow {
   id: string;
   template_key: string;
   template_name?: string;
@@ -151,7 +151,9 @@ function staticTemplateFor(module: string | undefined) {
 }
 
 /** Keep every published showcase: each row owns a distinct recipe. */
-function toPlannedTemplates(rows: MarketingTemplateRow[]): PlannedTemplate[] {
+export function toPlannedTemplates(
+  rows: MarketingTemplateRow[],
+): PlannedTemplate[] {
   const ordered = rows
     .filter((row) => row.template_key?.trim())
     .sort(

@@ -38,7 +38,7 @@ try {
   await client.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [join(installed, manifest.bin["soldy-mcp"])],
+      args: [join(installed, manifest.bin.soldy), "mcp"],
       cwd: temp,
       env: {
         SOLDY_API_KEY: "package-test",
@@ -91,7 +91,7 @@ try {
     await liveClient.connect(
       new StdioClientTransport({
         command: process.execPath,
-        args: [join(installed, manifest.bin["soldy-mcp"])],
+        args: [join(installed, manifest.bin.soldy), "mcp"],
         cwd: temp,
         env: {
           SOLDY_MCP_LIVE_UI: "1",

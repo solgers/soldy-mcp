@@ -1,10 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type ClientAuthOptions, SoldyAPIClient } from "./api/client.js";
-import { SERVER_INSTRUCTIONS } from "./instructions.js";
+import { DIRECTORY_INSTRUCTIONS, SERVER_INSTRUCTIONS } from "./instructions.js";
 import { registerAvatarTools } from "./tools/assets/avatar.js";
 import { registerStudioMaterials } from "./tools/assets/materials.js";
 import { registerProductTools } from "./tools/assets/product.js";
 import { registerMaterialUpload } from "./tools/assets/upload.js";
+import { registerDirectoryTools } from "./tools/directory.js";
 import { registerMarketingTools } from "./tools/marketing/register.js";
 import { registerGenerationTools } from "./tools/quick.js";
 import { registerRecastGallery } from "./tools/recast/gallery.js";
@@ -19,12 +20,12 @@ export function createServer(
   getApiKey: () => Promise<string>,
   webUrl = DEFAULT_WEB_URL,
   onUnauthorized?: () => Promise<void>,
-  authOptions: ClientAuthOptions = {},
+  authOptions: ClientAuthOptions & { readOnly?: boolean } = {},
   requireQuickImageRequestId = false,
 ): { server: McpServer } {
   const server = new McpServer(
     {
-      name: "Soldy AI",
+      name: authOptions.readOnly ? "Soldy (read-only)" : "Soldy AI",
       version: "0.8.0",
       icons: [
         {
@@ -36,7 +37,9 @@ export function createServer(
     },
     {
       capabilities: { tools: {} },
-      instructions: SERVER_INSTRUCTIONS,
+      instructions: authOptions.readOnly
+        ? DIRECTORY_INSTRUCTIONS
+        : SERVER_INSTRUCTIONS,
     },
   );
 
@@ -47,7 +50,16 @@ export function createServer(
     authOptions,
   );
 
-  // Tools
+  // The directory exposes only explicitly registered query tools. Do not load
+  // creation skills, widget resources or mutable tools into this server.
+  if (authOptions.readOnly) {
+    if (!authOptions.authorizedWorkspace || !authOptions.bearer) {
+      throw new Error("Directory access requires workspace authorization");
+    }
+    registerDirectoryTools(server, client, webUrl, apiUrl);
+    return { server };
+  }
+
   registerSkillTool(server);
   registerStudioStatus(server, client, webUrl);
   registerStudioMaterials(server, client);

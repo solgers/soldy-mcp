@@ -14,6 +14,7 @@ function createMarketingPrompt(editor, field) {
     ).join("");
   }
   editor.addEventListener("input", () => {
+    pending = null;
     field.value = serialize(editor);
   });
   editor.addEventListener("paste", (event) => {
@@ -49,24 +50,34 @@ function createMarketingPrompt(editor, field) {
     return chip;
   }
   let choices = [];
+  let pending = null;
+  let activeDraft;
   const keys = new Map();
   function lookup(raw) {
     const key = raw.trim();
     return keys.get(key) || keys.get(basename(key));
   }
   const materialToken = /@material:\[([^\]\n]+)\]/g;
-  function promptNodes(text) {
+  function mapPrompt(text, onMention) {
     const nodes = [];
     let from = 0;
     for (const match of text.matchAll(materialToken)) {
-      const asset = lookup(match[1]);
-      const chip = makeChip(asset || { label: "Image" }, match[0]);
-      if (!asset) chip.title = "Referenced image is not in the selected media";
-      nodes.push(text.slice(from, match.index), chip);
+      nodes.push(
+        text.slice(from, match.index),
+        onMention(match[0], match[1].trim()),
+      );
       from = match.index + match[0].length;
     }
     nodes.push(text.slice(from));
     return nodes.filter(Boolean);
+  }
+  function promptNodes(text) {
+    return mapPrompt(text, (token, key) => {
+      const asset = lookup(key);
+      const chip = makeChip(asset || { label: "Image" }, token);
+      if (!asset) chip.title = "Referenced image is not in the selected media";
+      return chip;
+    });
   }
   const picker = createMaterialMentionPicker(
     editor,
@@ -114,6 +125,8 @@ function createMarketingPrompt(editor, field) {
     "Add a product or avatar to mention it.",
   );
   function render(state) {
+    if (activeDraft !== state) pending = null;
+    activeDraft = state;
     picker.close();
     choices = [];
     keys.clear();
@@ -122,7 +135,10 @@ function createMarketingPrompt(editor, field) {
       ["Avatar", state.presenters],
     ]) {
       for (const asset of assets || []) {
-        for (const url of [asset.url, ...(asset.additional_urls || [])]) {
+        for (const [index, url] of [
+          asset.url,
+          ...(asset.additional_urls || []),
+        ].entries()) {
           if (!StudioUI.safe(url)) continue;
           const image = url === asset.url ? asset.thumbnail_url || url : url;
           const key = basename(url) || asset.id;
@@ -143,7 +159,7 @@ function createMarketingPrompt(editor, field) {
             ...(url === asset.url ? [asset.id, label, asset.name] : []),
           ]) {
             if (alias && !keys.has(alias))
-              keys.set(alias, { label, image, url });
+              keys.set(alias, { label, image, url, index });
           }
         }
       }
@@ -151,26 +167,35 @@ function createMarketingPrompt(editor, field) {
     editor.replaceChildren(...promptNodes(field.value));
   }
   function updateSlot(label, next) {
-    const previous = choices.filter((item) => item.label === label);
-    const urls = next ? [next.url, ...(next.additional_urls || [])] : [];
-    let mentioned = false;
-    field.value = field.value.replace(materialToken, (token, key) => {
-      const ref = lookup(key);
-      if (ref?.label !== label && !key.startsWith(label + ":")) return token;
-      mentioned = true;
-      if (!urls.length) return "";
-      const index = previous.findIndex((item) => item.url === ref?.url);
-      const url = urls[Math.max(0, Math.min(index, urls.length - 1))];
-      if (url === ref?.url) return token;
-      return "@material:[" + label + ":" + (basename(url) || next.id) + "]";
-    });
-    if (label === "Avatar" && next?.url && !mentioned) {
-      const token =
-        "@material:[Avatar:" +
-        (basename(next.url) || next.id || next.url) +
-        "]";
-      field.value += (field.value ? " " : "") + token;
+    // Keep an empty slot's position while the picker is open. Never serialize
+    // removed references or restore them over a manual edit or a different draft.
+    const parts =
+      pending?.text === field.value
+        ? pending.parts
+        : mapPrompt(field.value, (token, key) => {
+            const ref = lookup(key);
+            const role = /^(Product|Avatar):/.exec(key)?.[1] || ref?.label;
+            return role
+              ? { label: role, index: ref?.index || 0, token }
+              : token;
+          });
+    const urls = next?.url ? [next.url, ...(next.additional_urls || [])] : [];
+    const mentions = parts.filter((part) => part.label === label);
+    if (urls.length && !mentions.length) {
+      const added = { label, index: 0, token: "" };
+      parts.push(field.value ? " " : "", added);
+      mentions.push(added);
     }
+    for (const part of mentions) {
+      const url = urls[Math.min(part.index, urls.length - 1)];
+      part.token = url
+        ? `@material:[${label}:${basename(url) || next.id || url}]`
+        : "";
+    }
+    field.value = parts.map((part) => part.token ?? part).join("");
+    pending = parts.some((part) => part.token === "")
+      ? { text: field.value, parts }
+      : null;
   }
   return { render, updateSlot };
 }

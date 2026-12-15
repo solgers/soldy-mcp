@@ -1,7 +1,7 @@
 {
-  "name": "@soldy_ai/mcp",
-  "version": "0.8.5",
-  "description": "Official Soldy MCP server for creating product video ads, remaking reference videos, and generating images and videos from your AI assistant.",
+  "name": "@soldy_ai/cli",
+  "version": "0.1.0",
+  "description": "Create images and videos with Soldy, preview credits and check tasks from your terminal.",
   "homepage": "https://soldy.ai/mcp",
   "keywords": [
     "mcp",
@@ -9,15 +9,14 @@
     "model-context-protocol",
     "video-generation",
     "image-generation",
-    "video-ads"
+    "video-ads",
+    "cli",
+    "dsh-plugin",
+    "deepseek-harness"
   ],
   "type": "module",
   "bin": {
-    "mcp": "./dist/index.js",
-    "soldy-mcp": "./dist/index.js",
-    "soldy-recast-mcp": "./dist/recast-product.js",
-    "soldy-recast-connect": "./dist/recast-connect.js",
-    "soldy-recast-internal-mcp": "./dist/recast-internal.js"
+    "soldy": "./soldy.mjs"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -29,21 +28,23 @@
     "lint:fix": "biome check --write src/ server/ tests/ scripts/ web/src/",
     "test:package": "bun run build && tsx tests/package.ts",
     "test:smoke": "tsc && tsx tests/smoke.ts",
-    "test:recast": "bun run build && node --test tests/recast.test.mjs"
+    "test:recast": "bun run build && node --test tests/recast.test.mjs",
+    "test:cli": "bun run build && node --test tests/cli.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@types/node": "^22.0.0",
     "ipaddr.js": "2.4.0",
-    "typescript": "^5.7.0",
     "ws": "^8.20.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
     "@types/ws": "^8.18.1",
-    "tsx": "^4.19.0"
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0"
   },
   "files": [
+    "soldy.mjs",
     "dist",
     "web/src",
     "README.md",
@@ -57,5 +58,13 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./config-examples/deepseek/cordis.patch.yml"
+    }
   }
 }

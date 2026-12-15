@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { marketingAsset } from "./inputs.js";
+import type { marketingAsset, marketingReplacements } from "./inputs.js";
 import type { PlannedTemplate } from "./register.js";
 
 type Asset = z.infer<typeof marketingAsset>;
@@ -12,100 +12,93 @@ function basename(url: string): string {
   }
 }
 
-// Match the website's preset material substitution without rewriting its copy.
-export function marketingTemplatePrompt(
-  example: PlannedTemplate["example"],
-  products: Asset[],
-  presenters: Asset[],
-): string {
-  const replacements = new Map<string, string>();
-  function slot(label: string, source: Asset[], selected: Asset[]) {
-    const next = selected[0];
-    const nextUrls = next
-      ? [next.url, ...(next.additional_urls ?? [])].filter(
-          (url): url is string => Boolean(url),
-        )
-      : [];
-    for (const asset of source) {
-      const urls = [asset.url, ...(asset.additional_urls ?? [])];
-      for (const [index, url] of urls.entries()) {
-        if (!url) continue;
-        const key = basename(url);
-        const replacementUrl = nextUrls[Math.min(index, nextUrls.length - 1)];
-        if (replacementUrl === url) continue;
-        const replacementKey = replacementUrl
-          ? basename(replacementUrl) || next?.id
-          : next?.id;
-        const token = replacementKey
-          ? `@material:[${label}:${replacementKey}]`
-          : "";
-        for (const alias of [
-          url,
-          key,
-          `${label}:${url}`,
-          `${label}:${key}`,
-          ...(index === 0 ? [asset.id, label, asset.name] : []),
-        ]) {
-          if (alias && !replacements.has(alias)) replacements.set(alias, token);
-        }
-      }
-    }
+type PromptInput = z.infer<typeof marketingReplacements> & {
+  products?: Asset[];
+  presenters?: Asset[];
+  shot_plan?: string;
+  user_request: string;
+};
+
+function views(asset?: Asset) {
+  const urls = asset?.url ? [asset.url, ...(asset.additional_urls ?? [])] : [];
+  const aliases = new Map<string, number>();
+  for (const [index, url] of urls.entries()) {
+    aliases.set(url, index);
+    const key = basename(url);
+    if (key && !aliases.has(key)) aliases.set(key, index);
   }
-  slot("Product", example?.products ?? [], products);
-  slot("Avatar", example?.presenters ?? [], presenters);
-  return (example?.shot_plan ?? "").replace(
-    /@material:\[([^\]\n]+)\]/g,
-    (token: string, key: string) => replacements.get(key.trim()) ?? token,
-  );
+  if (asset?.id) aliases.set(asset.id, 0);
+  if (asset?.name) aliases.set(asset.name, 0);
+  return { urls, aliases };
 }
 
-export function replaceDraftPresenter(
-  draft: {
-    presenters: Asset[];
-    products: Asset[];
-    shot_plan: string;
-    user_request: string;
-  },
-  next: Asset,
+// Resolve both roles against the original text in one pass. A previous draft
+// supplies aliases for an explicit edit; older clients only send the new slots.
+export function bindMarketingPrompt(
+  draft: PromptInput,
+  example?: PlannedTemplate["example"],
 ) {
-  if (!next.url) return;
-  const urls = [next.url, ...(next.additional_urls ?? [])];
-  const previous = draft.presenters[0];
-  const oldUrls = [previous?.url, ...(previous?.additional_urls ?? [])];
-  const productKeys = new Set(
-    draft.products.flatMap((asset) =>
-      [
-        asset.id,
-        asset.name,
-        asset.url,
-        ...(asset.additional_urls ?? []),
-      ].flatMap((value) => (value ? [value, basename(value)] : [])),
-    ),
-  );
-  let found = false;
-  const mention = (index: number) =>
-    `@material:[Avatar:${basename(urls[Math.min(index, urls.length - 1)]) || next.id || urls[0]}]`;
+  function slot(
+    label: string,
+    key: "products" | "presenters",
+    replacement?: Asset,
+  ) {
+    const sample = example?.[key] ?? [];
+    const previous = draft[key] ?? sample;
+    const assets = replacement ? [replacement] : previous;
+    const selected = assets[0];
+    const current = views(selected);
+    const source = views(sample[0]).aliases;
+    if (replacement && previous !== sample) {
+      for (const [alias, index] of views(previous[0]).aliases) {
+        source.set(alias, index);
+      }
+    }
+    return {
+      label,
+      assets,
+      current,
+      source,
+      replacement,
+      mentioned: false,
+      mention(index: number) {
+        const url = current.urls[Math.min(index, current.urls.length - 1)];
+        const ref = (url && basename(url)) || selected?.id || url;
+        return ref ? `@material:[${label}:${ref}]` : "";
+      },
+    };
+  }
+  const product = slot("Product", "products", draft.replacement_product);
+  const avatar = slot("Avatar", "presenters", draft.replacement_presenter);
+  const slots = [product, avatar];
   function rebind(text: string) {
     return text.replace(/@material:\[([^\]\n]+)\]/g, (token, raw: string) => {
       const key = raw.trim();
-      const scoped = key.startsWith("Avatar:");
-      const alias = scoped ? key.slice("Avatar:".length) : key;
-      const index = oldUrls.findIndex(
-        (url) => url && (url === alias || basename(url) === alias),
-      );
-      if (
-        !scoped &&
-        key !== "Avatar" &&
-        (productKeys.has(key) ||
-          (index < 0 && key !== previous?.id && key !== previous?.name))
-      )
-        return token;
-      found = true;
-      return mention(Math.max(index, 0));
+      const scoped = slots.find((s) => key.startsWith(`${s.label}:`));
+      const alias = scoped ? key.slice(scoped.label.length + 1) : key;
+      const target =
+        scoped ??
+        slots.find((s) => s.label === alias) ??
+        slots.find((s) => s.current.aliases.has(alias)) ??
+        slots.find((s) => s.source.has(alias));
+      if (!target) return token;
+      target.mentioned = true;
+      const active = target.current.aliases.get(alias);
+      // Legacy templates can use unscoped names. Preserve valid ones verbatim.
+      if (!scoped && active !== undefined && !target.replacement) return token;
+      return target.mention(active ?? target.source.get(alias) ?? 0);
     });
   }
-  draft.shot_plan = rebind(draft.shot_plan);
-  draft.user_request = rebind(draft.user_request);
-  if (!found) draft.shot_plan += (draft.shot_plan ? " " : "") + mention(0);
-  draft.presenters = [next];
+  let shot_plan = rebind(draft.shot_plan ?? example?.shot_plan ?? "");
+  const user_request = rebind(draft.user_request);
+  for (const target of slots) {
+    if (target.replacement && !target.mentioned)
+      shot_plan += (shot_plan ? " " : "") + target.mention(0);
+  }
+  return {
+    products: product.assets,
+    presenters: avatar.assets,
+    shot_plan,
+    user_request,
+  };
 }

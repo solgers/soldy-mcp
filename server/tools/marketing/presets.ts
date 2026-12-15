@@ -9,6 +9,8 @@ import { readMarketingModels } from "./models.js";
 import type { PlannedTemplate } from "./register.js";
 import { MARKETING_STUDIO_URI } from "./view.js";
 
+const GROUPS_PER_PAGE = 4;
+
 export function groupMarketingTemplates(items: PlannedTemplate[]) {
   const groups = new Map<string, PlannedTemplate[]>();
   for (const item of items) {
@@ -46,7 +48,8 @@ export async function marketingPickerData(
       input.category === "all" ||
       group.category?.toLowerCase() === input.category,
   );
-  const templates = groups.slice((input.page - 1) * 3, input.page * 3);
+  const end = input.page * GROUPS_PER_PAGE;
+  const templates = groups.slice(end - GROUPS_PER_PAGE, end);
   const drafts = templates.flatMap((group) =>
     group.showcases.map((item): [string, PreparedDraft] => {
       if (!models) return [item.marketing_template_id, null];
@@ -70,7 +73,7 @@ export async function marketingPickerData(
   );
   return {
     templates,
-    has_next: input.page * 3 < groups.length,
+    has_next: end < groups.length,
     drafts: Object.fromEntries(drafts),
     models,
   };
@@ -87,8 +90,7 @@ export function registerMarketingPresets(
     "open_marketing_presets",
     {
       title: "Marketing Studio · Ad templates",
-      description:
-        "Each call returns an interactive Marketing ad-template picker in the conversation. Call once when the user wants to browse, reopen or change published ad templates. The picker initially shows three template groups in catalog order, with every published showcase selectable inside its group. Browse categories and scroll for more in the same card. Selecting a template opens its Marketing creation panel with the existing product, presenter, Hook, requirements and settings. The gallery stays unfiltered, and Hook compatibility is checked after selection. Use get_marketing_templates for lookup, matching or workflow data. Use open_marketing_studio for an already selected template. Browsing and selecting never starts generation or spends credits.",
+      description: `Each call returns an interactive Marketing ad-template picker in the conversation. Call once when the user wants to browse, reopen or change published ad templates. The picker initially shows up to ${GROUPS_PER_PAGE} template groups in catalog order, with every published showcase selectable inside its group. Browse categories and scroll for more in the same card. Selecting a template opens its Marketing creation panel with the existing product, presenter, Hook, requirements and settings. The gallery stays unfiltered, and Hook compatibility is checked after selection. Use get_marketing_templates for lookup, matching or workflow data. Use open_marketing_studio for an already selected template. Browsing and selecting never starts generation or spends credits.`,
       inputSchema: {
         ...marketingInputs,
         page: z.number().int().min(1).max(100).default(1),

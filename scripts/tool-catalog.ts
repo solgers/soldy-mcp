@@ -15,6 +15,8 @@ const sources = new Map<string, { path: string; line: number }>();
 
 function scan(folder: string) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    // The read-only directory registers separate handlers outside the modes below.
+    if (entry.name === "directory.ts") continue;
     const path = resolve(folder, entry.name);
     if (entry.isDirectory()) scan(path);
     else if (path.endsWith(".ts")) {
@@ -177,6 +179,9 @@ const purposes: Record<string, string> = {
   get_quick_models: "List available models and parameters by media type",
   open_quick_result: "Read a task status and show its result",
   get_quick_tasks: "Browse tasks, read one task or include its retry attempts",
+  get_quick_quote:
+    "Estimate Quick credits and free benefits without submitting",
+  finalize_quick_draft: "Start a final video from a completed draft",
   retry_quick_task:
     "Retry an eligible terminal task, which may spend additional credits",
   delete_quick_task: "Soft-delete a terminal task record",

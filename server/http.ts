@@ -26,7 +26,9 @@ const env = z
     PORT: z.coerce.number().int().min(1).max(65535),
     HOST: z.string().default("127.0.0.1"),
     SOLDY_MCP_API_SECRET: z.string().min(32),
-    SOLDY_MCP_ALLOWED_ORIGINS: z.string().default("https://chatgpt.com"),
+    SOLDY_MCP_ALLOWED_ORIGINS: z
+      .string()
+      .default("https://chatgpt.com,https://claude.ai"),
     SOLDY_MCP_LOG_FILE: z.string().min(1).optional(),
     SOLDY_MCP_STATELESS_HTTP: z.enum(["true", "false"]).default("false"),
   })

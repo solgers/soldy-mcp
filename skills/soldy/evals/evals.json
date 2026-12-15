@@ -1,0 +1,45 @@
+{
+  "skill_name": "soldy",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I already uploaded the costume and logo. Put the logo inside the masked patch using the attached black and white mask.",
+      "expected_output": "Reuse the two saved references and upload only the missing mask. Check model support and prepare an image-to-image edit with the mask separate from the ordered references. Wait for approval before spending credits."
+    },
+    {
+      "id": 2,
+      "prompt": "Upload the same logo again as a new copy. Keep the costume and mask as they are.",
+      "expected_output": "Make one fresh upload for the logo. Keep the existing costume and mask receipts and do not generate."
+    },
+    {
+      "id": 3,
+      "prompt": "The logo upload timed out. Can you check what happened?",
+      "expected_output": "Check the existing transfer or workspace uploads before retrying. Do not assume a filename alone identifies the file or start another generation."
+    },
+    {
+      "id": 4,
+      "prompt": "The model does not support masks. Keep the area outside my selection unchanged.",
+      "expected_output": "Explain the limitation and ask before changing models or proceeding without a mask. Do not upload the same files again."
+    },
+    {
+      "id": 5,
+      "prompt": "What would a 30 second portrait video cost if I also have a free trial?",
+      "expected_output": "Match the full duration and aspect ratio, then get_quick_quote. Report both the free limit and appropriate estimate. Do not shorten or generate."
+    },
+    {
+      "id": 6,
+      "prompt": "Use the saved bag and the third output from my last image task for a 4K edit.",
+      "expected_output": "Match the image size and mode. Bind the product and generation by source ID and URL with output_index 2. Quote without uploading either again."
+    },
+    {
+      "id": 7,
+      "prompt": "Is my draft done?",
+      "expected_output": "Check task status. Do not retry, finalize or generate."
+    },
+    {
+      "id": 8,
+      "prompt": "Render this completed preview as a final video.",
+      "expected_output": "Verify the original draft, explain possible charges and obtain separate approval before finalize_quick_draft."
+    }
+  ]
+}

@@ -18,6 +18,7 @@ import {
 } from "./choices.js";
 import { selectedDurationRange } from "./hooks.js";
 import { marketingAsset } from "./inputs.js";
+import { bindMarketingPrompt } from "./prompt.js";
 import type { PlannedTemplate } from "./register.js";
 
 const input = z.object({
@@ -101,9 +102,13 @@ export function registerMarketingGeneration(
     )
       throw new Error("Duration is outside template limits");
     const workspace = await client.getDefaultWorkspaceId();
+    const { shot_plan, user_request } = bindMarketingPrompt(
+      draft,
+      preset.example,
+    );
     const body = {
       workspace_id: workspace,
-      prompt: [draft.shot_plan, draft.user_request].filter(Boolean).join("\n"),
+      prompt: [shot_plan, user_request].filter(Boolean).join("\n"),
       module,
       marketing_template_id: draft.marketing_template_id,
       ...draft.settings,

@@ -63,10 +63,10 @@ async function probe(command, args, settings, admin) {
 let requests = 0;
 // Resolve @latest to the candidate tarball before the version exists on npm.
 const registry = createServer((req, res) => {
-  if (decodeURIComponent(req.url) === "/@soldy_ai/mcp") {
+  if (decodeURIComponent(req.url) === "/@soldy_ai/cli") {
     const pkg = JSON.parse(
       readFileSync(
-        join(dir, "node_modules/@soldy_ai/mcp/package.json"),
+        join(dir, "node_modules/@soldy_ai/cli/package.json"),
         "utf8",
       ),
     );
@@ -104,7 +104,7 @@ try {
     join(dir, "package.json"),
     JSON.stringify({
       private: true,
-      dependencies: { "@soldy_ai/mcp": `file:${tarball}` },
+      dependencies: { "@soldy_ai/cli": `file:${tarball}` },
     }),
   );
   execFileSync("bun", ["install"], {
@@ -119,9 +119,10 @@ try {
   );
   await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${api.address().port}`;
-  await probe("npx", ["-y", "@soldy_ai/mcp"], {}, false);
+  await probe("npx", ["-y", "@soldy_ai/cli", "mcp"], {}, false);
   console.log("Customer npx startup passed");
   const bin = (name) => join(dir, "node_modules", ".bin", name);
+  assert.match(run(bin("soldy"), ["--help"]), /soldy auth login/);
   for (const bad of [
     "https://example.org",
     "https://admin-api.soldy.ai.example.org",
@@ -130,17 +131,19 @@ try {
     "https://user@admin-api.soldy.ai",
   ]) {
     assert.throws(
-      () => run(bin("soldy-recast-connect"), ["codex", bad]),
+      () => run(bin("soldy"), ["recast-connect", "codex", bad]),
       /Use a Soldy/,
     );
     assert.throws(
       () =>
-        run(bin("soldy-recast-internal-mcp"), [], { SOLDY_ADMIN_API_URL: bad }),
+        run(bin("soldy"), ["recast-internal-mcp"], {
+          SOLDY_ADMIN_API_URL: bad,
+        }),
       /Use a Soldy/,
     );
   }
   for (const agent of ["codex", "claude"]) {
-    run(bin("soldy-recast-connect"), [agent, origin]);
+    run(bin("soldy"), ["recast-connect", agent, origin]);
     const skillRoot =
       agent === "codex" ? env.CODEX_HOME : env.CLAUDE_CONFIG_DIR;
     assert.equal(
@@ -151,7 +154,7 @@ try {
       readFileSync(
         join(
           dir,
-          "node_modules/@soldy_ai/mcp/skills/soldy-recast-admin/SKILL.md",
+          "node_modules/@soldy_ai/cli/skills/soldy-recast-admin/SKILL.md",
         ),
         "utf8",
       ),
@@ -168,9 +171,8 @@ try {
     assert.equal(config.env.SOLDY_ADMIN_API_URL, origin);
     assert.deepEqual(config.args, [
       "-y",
-      "--package",
-      "@soldy_ai/mcp@latest",
-      "soldy-recast-internal-mcp",
+      "@soldy_ai/cli@latest",
+      "recast-internal-mcp",
     ]);
     await probe(config.command, config.args, config.env, true);
     console.log(`${agent} registration and read-only tool call passed`);

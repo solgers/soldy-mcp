@@ -620,6 +620,12 @@ body.hook-dialog-open {
   }
 }
 
+@media (min-width: 561px) {
+  /* Allow two complete rows of portrait previews and their captions. */
+  #presets .template-scroll {
+    max-height: 660px;
+  }
+}
 #preset-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

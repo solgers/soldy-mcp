@@ -10,7 +10,7 @@ import { OAuthExchangeError, type OAuthIdentity } from "../auth/soldy.js";
 import type { McpLog } from "../logging.js";
 import { createServer } from "../server.js";
 
-import { observeUsage, type Usage } from "../usage.js";
+import { grantAttribution, observeUsage, type Usage } from "../usage.js";
 
 interface TransportConfig {
   captureUsage?: Usage;
@@ -30,12 +30,14 @@ function identityKey(identity: OAuthIdentity): string {
     identity.client_id,
     identity.sid,
     identity.workspace,
+    identity.read_only === true,
   ]);
 }
 
 type Authorization = {
   authorize(
     token: string,
+    directoryResource?: string,
   ): Promise<{ identity: OAuthIdentity; apiToken: string }>;
   scopes: string[];
 };
@@ -45,12 +47,19 @@ export function createHttpMCPServer(
   oauth: Authorization,
 ) {
   const context = new AsyncLocalStorage<{ apiToken: string }>();
+  const attribution = config.stateless ? grantAttribution() : undefined;
   const endpoint = new URL(config.resource);
   const metadataRoot = "/.well-known/oauth-protected-resource";
   // Serve aliases directly: redirects can lose POST bodies or auth headers.
   const paths = new Set([endpoint.pathname]);
   if (endpoint.pathname === "/mcp") paths.add("/api/v1/mcp");
   if (endpoint.pathname === "/api/v1/mcp") paths.add("/mcp");
+  // One HTTP listener and one issuer. The directory path is a separate
+  // OAuth resource, never an alias of the full connector.
+  const directory = new URL("/mcp/claude", endpoint);
+  if (endpoint.pathname === directory.pathname)
+    throw new Error("SOLDY_MCP_URL must point to the full connector");
+  if (paths.has("/mcp")) paths.add(directory.pathname);
   const robotsPath = "/robots.txt";
   const metadataPath = (path: string) =>
     metadataRoot + (path === "/" ? "" : path);
@@ -129,7 +138,8 @@ export function createHttpMCPServer(
         authorization_servers: [config.issuer],
         bearer_methods_supported: ["header"],
         scopes_supported: oauth.scopes,
-        resource_name: "Soldy AI",
+        resource_name:
+          resource === directory.href ? "Soldy (read-only)" : "Soldy AI",
       });
       return;
     }
@@ -138,11 +148,18 @@ export function createHttpMCPServer(
       return;
     }
     const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
+    const readOnly = path === directory.pathname;
     let identity: OAuthIdentity;
     let apiToken: string;
     try {
       if (!token) throw new OAuthExchangeError(401);
-      ({ identity, apiToken } = await oauth.authorize(token));
+      ({ identity, apiToken } = await oauth.authorize(
+        token,
+        readOnly ? directory.href : undefined,
+      ));
+      // Also fail closed when a previous version of the issuer handles the exchange.
+      if ((identity.read_only === true) !== readOnly)
+        throw new OAuthExchangeError(401);
     } catch (error) {
       const status = error instanceof OAuthExchangeError ? error.status : 503;
       if (status === 401) {
@@ -200,6 +217,7 @@ export function createHttpMCPServer(
         undefined,
         {
           bearer: true,
+          readOnly,
           requireWorkspaceSelection: true,
           authorizedWorkspace: {
             id: identity.workspace,
@@ -210,7 +228,7 @@ export function createHttpMCPServer(
       );
       const entry = {
         server,
-        identity: identityKey(identity),
+        identity: key,
         touchedAt: Date.now(),
         transport: new StreamableHTTPServerTransport({
           sessionIdGenerator: config.stateless ? undefined : randomUUID,
@@ -232,6 +250,7 @@ export function createHttpMCPServer(
           entry.transport,
           identity.sub,
           config.captureUsage,
+          attribution?.(key, req.headers["user-agent"]),
         );
       session = entry;
     }

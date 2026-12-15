@@ -14,7 +14,7 @@ COPY services/shopify/package.json services/shopify/
 COPY scripts/lark-sync/package.json scripts/lark-sync/
 COPY scripts/video-ads-align/package.json scripts/video-ads-align/
 COPY tests/package.json tests/
-RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --filter @soldy_ai/mcp
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --filter @soldy_ai/cli
 COPY services/mcp/ services/mcp/
 RUN cd services/mcp && bun run build
 
