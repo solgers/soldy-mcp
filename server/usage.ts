@@ -14,6 +14,7 @@ const mediaQueries = [
   "get_models",
   "get_quote",
   "get_tasks",
+  "jobs_wait",
   "show_batch_results",
 ];
 const groups = {
@@ -113,7 +114,7 @@ export function toolUsage(name: unknown, input: unknown) {
   )
     studio = args.studio;
   const kind =
-    /^(?:get_(?:recast_reference|studio_generation_status|quick_tasks|tasks)|get_recast_showcase_page|(?:open_marketing_result|show_(?:(?:recast|quick)_result|batch_results)))/.test(
+    /^(?:jobs_wait|get_(?:recast_reference|studio_generation_status|quick_tasks|tasks)|get_recast_showcase_page|(?:open_marketing_result|show_(?:(?:recast|quick)_result|batch_results)))/.test(
       name,
     )
       ? "readback"

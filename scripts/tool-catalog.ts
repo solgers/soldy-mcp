@@ -117,7 +117,7 @@ function link(name: string) {
   return `[${relative(root, source.path)}:${source.line}](<${path}>)`;
 }
 function group(tool: Tool) {
-  if (["get_models", "get_quote", "get_tasks"].includes(tool.name))
+  if (["get_models", "get_quote", "get_tasks", "jobs_wait"].includes(tool.name))
     return "Image, video and audio queries";
   if (tool.name.endsWith("_batch") || tool.name === "show_batch_results")
     return "Batch generation";
@@ -190,6 +190,8 @@ const purposes: Record<string, string> = {
   create_video_batch: "Submit one to six approved video requests",
   get_tasks:
     "Browse history, read a task, check up to eight task IDs or inspect Quick retry attempts",
+  jobs_wait:
+    "Wait for up to eight generation tasks of one media type without opening a card",
   create_image: "Submit an image generation that may spend credits",
   create_video: "Submit a video generation that may spend credits",
   show_quick_result: "Preview one image, video, speech or voice change task",
@@ -211,7 +213,7 @@ const lines = [
   "",
   "HTTP connections use OAuth. Only local stdio accepts local_path directly; compatible hosts may forward local attachments through file on remote connections. A workspace-bound connection requires reauthorization to switch workspaces.",
   "",
-  "Use `get_quote` with `requests` for a batch estimate. Before submission, show the workspace, item estimates and total to the user for approval. Each batch call can spend credits again. Keep the returned task IDs and check them with `get_tasks`.",
+  "Use `get_quote` with `requests` for a batch estimate. Before submission, show the workspace, item estimates and total to the user for approval. Each batch call can spend credits again. Keep the accepted task IDs and wait with `jobs_wait`. Single and count requests open a card immediately. For independent batches, once no tasks remain active and at least one is terminal, use `show_batch_results` once with all accepted IDs in order. Report unresolved IDs separately.",
   "",
   "Cards and agents share estimation, generation and status tools. Use `upload_audio` for Audio Studio recordings and `upload_material` for other attachments, URLs and local stdio files. Studio cards retain their app-only `upload_studio_material` file transport. Each tool lists the connection modes that expose it.",
 ];

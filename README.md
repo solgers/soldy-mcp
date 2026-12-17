@@ -20,6 +20,12 @@ These are chat commands. The assistant keeps the user's brief in context and sen
 
 `load_skill({})` still reads the entry guide. `load_skill({"file":"references/marketing.md"})` reads the same guide as `/marketing`. Choose one selector at a time. Commands are case-insensitive and must match a whole token. Unknown commands and conflicting selectors return a tool error. The read-only directory has no `load_skill` tool.
 
+Admin operators manage public commands under **Template Library → MCP Skills**. Type instructions or upload UTF-8 `.txt`, `.md` or `.markdown` files up to 128 KiB. When `SKILL.md` starts with YAML front matter, its `name` supplies the command and its `description` supplies the matching text (up to 1,024 characters). The editor keeps the body below the header. Describe the intended outcome and when to use the skill. Save a draft before publishing.
+
+On a new natural-language request, `load_skill({})` and `load_skill({"file":"SKILL.md"})` include the live published commands and descriptions. The host model selects a clear match by meaning, then loads just that command's instructions. The list also appears in `/help`. Explicit choices take precedence. A missing catalog leaves the bundled guide available. Studio selection and spending still require explicit user intent.
+
+Only published instructions are returned for the command. Saving another draft leaves that version live. Unpublishing removes it from new reads and keeps the draft. Do not put secrets in published guides. Existing clients must refresh the tool schema once when upgrading from the fixed command list. Subsequent publications require no reconnect.
+
 Attach a `.skill` archive or paste a workflow and ask `/convert-skill`. The assistant previews direct tool-name replacements and reports model compatibility and platform dependencies in chat. Only approved tool names change. The package keeps its original language, prompts and steps without added Studio routes or Soldy runtime rules. With no explicit tool names the source stays untouched. Conversion never runs or uploads the skill.
 
 Ordinary image, video, audio, product-ad and reference-based requests use general media capabilities. Name a Studio or use its explicit command to enter that Studio workflow.
@@ -301,7 +307,7 @@ environment variable instead; it always takes precedence. Get an API key at
 **Shared queries for image, video and audio generation**
 
 On the full MCP server, pass `media_type` as `image`, `video` or `audio` to
-`get_models`, `get_quote` and `get_tasks`. Use the requested output type even
+`get_models`, `get_quote`, `jobs_wait` and `get_tasks`. Use the requested output type even
 when the references have another type. Marketing and Recast keep their own tools.
 
 Every Soldy model has a `description` of its capabilities. Selected models also have
@@ -317,6 +323,7 @@ any suggestion. Honor a compatible model named by the user, even if it has no
 | Browse tasks | Call `get_tasks` with optional `page_size`. Quick supports `page` and `project_id`. Audio supports `cursor` and `kind`. |
 | Read one task | Pass `task_id` to `get_tasks`. Quick also supports `include_attempts=true` for retry history. |
 | Read several tasks | Pass 1–8 IDs in `task_ids` to `get_tasks`. Repeated IDs retain their positions. Omit filters and `task_id`. Each item contains its zero-based `index`, `task_id` and either `task` or `error`. |
+| Wait for submitted tasks | Pass 1–8 distinct `task_ids` to `jobs_wait`. Set `timeout_seconds` from 0 to 15 (default 15, 0 for a snapshot). Each status item includes its `index` and `task_id`. |
 | Preview one task | On request, call `show_quick_result` with the existing `task_id` for an image, video, speech or voice change task. |
 | Preview a batch | Use `show_batch_results` with one `media_type` and 1–24 distinct `task_ids` in submission order. Each task occupies one tile, including failures. The gallery shows 12 tasks per page and the first output per successful task. |
 
@@ -329,9 +336,12 @@ authorizes spending.
 **Reference a saved image**
 
 Use `show_materials` to choose workspace images from uploads, products, avatars
-or generations. The picker returns the workspace and ordered `selected_materials`
-to the host when the user confirms a selection. A host without interactive
-cards can use `get_studio_materials` and let the user choose in chat.
+or generations. **Use in chat** keeps the workspace and `selected_materials`
+in selection order, including across tabs. Hosts advertising the `openai/message`
+draft extension receive a removable context and an editable prompt with
+`send: false`. Other hosts can attach the selection as context for the next
+turn or offer it for copying. The picker never sends a chat message automatically.
+Without interactive cards, use `get_studio_materials` and let the user choose in chat.
 
 For a named product in a new conversation, query the active workspace again.
 
@@ -427,7 +437,25 @@ Another entry may report `submission_failed` or `unknown`. Keep the accepted
 task IDs, check history for uncertain submissions and never replay the whole
 batch automatically. A `not_submitted` item never reached generation. After
 authorization loss, reconnect before requesting a new quote. Submit remaining
-items only after approval. Use `get_tasks` for progress.
+items only after approval.
+
+**Wait for results**
+
+Unless the user wants submission only, use the read-only `jobs_wait` tool
+for accepted image, video, speech and voice change tasks. Keep the original
+order. When `poll_after_seconds` is present, wait that long before checking
+only active IDs again, including timeouts. Stop checking a group when that field
+is absent, even if `all_terminal` is false. Report `unknown` or `unavailable`
+IDs as unresolved. Stop on user cancellation. Waiting opens no card and never
+repeats a submission.
+
+- Single and `count` calls display an updating card immediately on supported
+  hosts. Reuse it even when one call submits multiple recordings or videos.
+- Independent batch calls return receipts without a card. For each media type,
+  once no tasks remain active and at least one is terminal, call
+  `show_batch_results` once with all accepted IDs in order, including failed
+  and unresolved tasks. Split sets larger than 24 IDs. If every ID is unresolved,
+  report that in text and skip the gallery. Use `get_tasks` for text-only results.
 
 **Quick Create** (provider-agnostic direct render)
 
@@ -476,7 +504,7 @@ only your own audio tasks. The read-only directory omits Audio Studio.
 1. Call `get_models` with `media_type="audio"` for current models and limits. For general preset narration, use `default_model_id` (`seed-tts-3.0` when available) if it fits the chosen voice and settings. Compare the `speech_models` entries for specialized controls. For voice conversion and cloning, check `voice_change` and `clone_vendors`. Use `get_audio_voices` for preset previews or your cloned voices.
 2. For voice change or cloning, use `upload_audio` with an authorized recording. Keep the returned `recording` receipt. For video references, use the regular material upload flow.
 3. Call `get_quote` with `media_type="audio"` and a `request` of kind `speech`, `voice_change` or `voice_clone`. After the user approves the settings and estimate, submit `create_audio` once with the same request, billing and `confirmed=true`. Cloning also requires explicit confirmation of voice rights.
-4. Use `get_tasks` with `media_type="audio"` for progress, history or the finished MP3’s `output_url`. For playback, call `show_quick_result` with `media_type="audio"` and `task_id`. Check clone status with `get_audio_voices` and the returned voice ID.
+4. Wait for new recordings with `jobs_wait` and `media_type="audio"`. Use `get_tasks` for history or the finished MP3’s `output_url`. To reopen a recording, call `show_quick_result` with `media_type="audio"` and `task_id`. Check clone status with `get_audio_voices` and the returned voice ID.
 
 **Marketing Studio** (template-driven Video Ads)
 
@@ -530,7 +558,7 @@ Proprietary
 
 ## Tool naming migration
 
-Tools use `verb_object` names. Use plural objects for list/search, singular objects for exact reads. Upload/import tools return material references; create/update/delete tools change library objects. Opening a Studio or requesting a quote never submits a generation.
+Most tools use `verb_object` names. The wait tool is `jobs_wait`. Use plural objects for list/search, singular objects for exact reads. Upload/import tools return material references. Create/update/delete tools change library objects. Opening a Studio or requesting a quote never submits a generation.
 
 Refresh the client tool catalog after upgrading. The following old names are replaced rather than advertised as duplicate tools:
 

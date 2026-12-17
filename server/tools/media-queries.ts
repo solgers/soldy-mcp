@@ -134,35 +134,50 @@ const taskQuery = z.strictObject({
   cursor: z.string().min(1).max(1024).optional(),
 });
 
-// Bound concurrent provider status checks. A missing task must not discard the
-// other results or expose authorization details, raw API errors or private URLs.
+type TaskRead<T> = { index: number; task_id: string } & (
+  | { task: T }
+  | { error: string }
+);
+
+// Report each read as it settles so a slow sibling cannot hide a credential
+// failure or discard another task's status at the end of a bounded wait.
+export async function visitTasks<T>(
+  ids: string[],
+  lookup: (id: string) => Promise<T>,
+  accept: (item: TaskRead<T>) => void,
+) {
+  const parallel = 3;
+  for (let offset = 0; offset < ids.length; offset += parallel) {
+    const group = ids.slice(offset, offset + parallel);
+    await Promise.all(
+      group.map(async (task_id, i) => {
+        const ref = { index: offset + i, task_id };
+        let task: T;
+        try {
+          task = await lookup(task_id);
+        } catch (error) {
+          if (error instanceof SoldyAuthorizationError) throw error;
+          accept({
+            ...ref,
+            error:
+              "Task unavailable. Check the ID and workspace before trying again.",
+          });
+          return;
+        }
+        accept({ ...ref, task });
+      }),
+    );
+  }
+}
+
 export async function readBatch<T>(
   ids: string[],
   lookup: (id: string) => Promise<T>,
 ) {
-  const items = [];
-  const parallel = 3;
-  for (let offset = 0; offset < ids.length; offset += parallel) {
-    const group = ids.slice(offset, offset + parallel);
-    const results = await Promise.allSettled(group.map(lookup));
-    for (const [i, result] of results.entries()) {
-      if (
-        result.status === "rejected" &&
-        result.reason instanceof SoldyAuthorizationError
-      )
-        throw result.reason;
-      const ref = { index: offset + i, task_id: group[i] };
-      items.push(
-        result.status === "fulfilled"
-          ? { ...ref, task: result.value }
-          : {
-              ...ref,
-              error:
-                "Task unavailable. Check the ID and workspace before trying again.",
-            },
-      );
-    }
-  }
+  const items: TaskRead<T>[] = [];
+  await visitTasks(ids, lookup, (item) => {
+    items[item.index] = item;
+  });
   return {
     items,
     total_count: items.length,
@@ -173,10 +188,13 @@ export async function readBatch<T>(
 export async function taskLookup(
   client: SoldyAPIClient,
   media_type: z.infer<typeof mediaType>,
+  mode: "results" | "status" = "results",
 ) {
   const workspace =
     media_type === "audio" ? await client.getDefaultWorkspaceId() : undefined;
-  const { readTask } = quickOperations(client);
+  // Waiting only needs the state. Do not sign media or retrieve display URLs.
+  const quick = quickOperations(client);
+  const readTask = mode === "status" ? quick.readRecord : quick.readTask;
   return async (id: string) => {
     if (media_type === "audio" && workspace)
       return readAudioTask(client, workspace, id);

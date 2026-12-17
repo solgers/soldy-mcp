@@ -185,11 +185,12 @@ try {
     assert.equal(tool.annotations?.readOnlyHint, true, name);
     assert.equal(tool._meta?.["openai/outputTemplate"], undefined, name);
   }
-  for (const name of ["get_models", "get_quote", "get_tasks"]) {
+  for (const name of ["get_models", "get_quote", "get_tasks", "jobs_wait"]) {
     const tool = tools.find((t) => t.name === name);
     assert.ok(tool, `Missing packaged tool ${name}`);
     assert.equal(tool.annotations?.readOnlyHint, true, name);
     assert.ok(tool.inputSchema.required?.includes("media_type"), name);
+    assert.equal(tool._meta?.["openai/outputTemplate"], undefined, name);
   }
   const models = tools.find((tool) => tool.name === "get_models");
   assert.ok(models?.inputSchema.properties);
@@ -206,6 +207,8 @@ try {
     const tool = tools.find((t) => t.name === name);
     assert.ok(tool, `Missing packaged tool ${name}`);
     assert.equal(tool.annotations?.destructiveHint, true, name);
+    assert.equal(tool._meta?.["openai/outputTemplate"], undefined, name);
+    assert.equal(tool._meta?.ui, undefined, name);
     assert.equal(tool.annotations?.idempotentHint, false, name);
     for (const key of ["requests", "billing", "confirmed"])
       assert.ok(

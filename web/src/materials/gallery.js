@@ -11,7 +11,11 @@
     copy = byId("copy");
   const tabs = Array.from(document.querySelectorAll("[data-source]"));
   const selected = new Map();
-  const tiles = new Map();
+  // Keep only the latest query per source, scoped to this card. No references
+  // or URLs are persisted across card instances or workspace changes.
+  const views = new Map();
+  const maxAge = 2 * 60 * 1000;
+  let tiles = new Map();
   let workspace,
     page,
     retryPage,
@@ -20,7 +24,6 @@
     element = "products";
   let requestId = 0,
     sending = false,
-    saved = false,
     expired = false;
   function node(tag, cls, text) {
     const el = document.createElement(tag);
@@ -29,19 +32,12 @@
     return el;
   }
   function loading() {
-    tiles.clear();
+    tiles = new Map();
     gallery.scrollTop = 0;
     grid.replaceChildren(
       ...Array.from({ length: 8 }, () => node("span", "frame")),
     );
     grid.setAttribute("aria-busy", "true");
-  }
-  function delivery() {
-    if (host.capabilities().updateModelContext || window.openai?.setWidgetState)
-      return "Use selection";
-    if (host.capabilities().message?.text || window.openai?.sendFollowUpMessage)
-      return "Send to chat";
-    return "Copy references";
   }
   function controls() {
     const canBrowse = host.canCall() && !!workspace && !expired;
@@ -59,9 +55,13 @@
     search.disabled = !canBrowse;
     search.placeholder =
       source === "generations" ? "Search loaded images" : "Search or @name";
-    more.hidden = !canBrowse || !page?.has_more || !retry.hidden;
-    confirm.disabled = expired || !selected.size || sending || saved;
-    confirm.textContent = sending ? "Sharing…" : saved ? "Shared" : delivery();
+    more.hidden =
+      !canBrowse ||
+      !page?.has_more ||
+      !retry.hidden ||
+      grid.getAttribute("aria-busy") === "true";
+    confirm.disabled = expired || !selected.size || sending;
+    confirm.textContent = sending ? "Adding…" : "Use in chat";
     for (const [key, tile] of tiles) {
       const order = Array.from(selected.keys()).indexOf(key);
       tile.disabled = sending;
@@ -72,7 +72,6 @@
     }
   }
   function updateSelection() {
-    saved = false;
     feedback.textContent = "";
     copy.hidden = true;
     copy.value = "";
@@ -117,22 +116,43 @@
     tiles.set(item.token, tile);
     grid.append(tile);
   }
-  function accept(value, append) {
-    if (value.workspace_id !== workspace) {
-      expired = true;
-      selected.clear();
-      updateSelection();
-      grid.replaceChildren();
-      notice.textContent = "Workspace changed. Reopen Materials to continue.";
-      return;
+  function viewFor(query) {
+    let view = views.get(source);
+    if (
+      !view ||
+      view.query !== query ||
+      (!view.pending && Date.now() - view.created > maxAge)
+    ) {
+      view = { query, created: Date.now(), tiles: new Map(), scrollTop: 0 };
+      views.set(source, view);
     }
-    if (!append) {
-      grid.replaceChildren();
-      tiles.clear();
-      gallery.scrollTop = 0;
+    return view;
+  }
+  function expire() {
+    expired = true;
+    requestId++;
+    clearTimeout(timer);
+    views.clear();
+    selected.clear();
+    tiles.clear();
+    page = undefined;
+    retry.hidden = true;
+    grid.replaceChildren();
+    grid.setAttribute("aria-busy", "false");
+    updateSelection();
+    notice.textContent = "Workspace changed. Reopen Materials to continue.";
+  }
+  function accept(view) {
+    const value = view.page;
+    const restore = tiles !== view.tiles;
+    if (restore) {
+      tiles = view.tiles;
+      grid.replaceChildren(...tiles.values());
     }
     page = value;
     for (const item of value.items) addTile(item);
+    for (const tile of tiles.values()) tile.hidden = false;
+    if (restore) gallery.scrollTop = view.scrollTop;
     if (source === "generations") {
       filterHistory();
       return;
@@ -161,31 +181,57 @@
       ? ""
       : "No matching images in the loaded results.";
   }
+  // A returning tab joins the same request. Only the latest load may paint,
+  // but a completed background fetch is still useful when its tab reopens.
+  function fetchPage(view, append) {
+    if (view.pending) return view.pending;
+    const args = {
+      source,
+      search: view.query,
+      page: append ? view.page.page + 1 : 1,
+      include_references: true,
+    };
+    if (append && view.page.next_cursor) args.cursor = view.page.next_cursor;
+    view.pending = host
+      .call("get_studio_materials", args)
+      .then((value) => {
+        if (expired) return;
+        if (value.workspace_id !== workspace) return expire();
+        if (value.source !== args.source || !Array.isArray(value.items))
+          throw Error("Unexpected material page");
+        view.page = append
+          ? { ...value, items: view.page.items.concat(value.items) }
+          : value;
+      })
+      .finally(() => {
+        view.pending = undefined;
+      });
+    return view.pending;
+  }
   async function load(append = false) {
     clearTimeout(timer);
     const id = ++requestId;
-    const args = {
-      source,
-      search: source === "generations" ? "" : search.value.trim(),
-      page: append ? page.page + 1 : 1,
-      include_references: true,
-    };
-    if (append && page.next_cursor) args.cursor = page.next_cursor;
+    const query = source === "generations" ? "" : search.value.trim();
+    const view = append ? views.get(source) : viewFor(query);
     retry.hidden = true;
     more.hidden = true;
-    grid.setAttribute("aria-busy", "true");
-    if (!append) loading();
-    notice.textContent = append ? "Loading more…" : "";
     try {
-      const value = await host.call("get_studio_materials", args);
+      if (!append && view.page) {
+        accept(view);
+        if (!view.pending) return;
+      }
+      grid.setAttribute("aria-busy", "true");
+      if (!view.page) loading();
+      notice.textContent = view.page ? "Loading more…" : "";
+      await fetchPage(view, append);
       if (id !== requestId) return;
-      accept(value, append);
+      accept(view);
     } catch {
       if (id !== requestId) return;
-      if (!append) grid.replaceChildren();
+      if (!view.page) grid.replaceChildren();
       notice.textContent = "Could not load images.";
       retry.hidden = false;
-      retryPage = append;
+      retryPage = !!view.page;
     } finally {
       if (id === requestId) {
         grid.setAttribute("aria-busy", "false");
@@ -198,6 +244,8 @@
       const next =
         tab.dataset.source === "elements" ? element : tab.dataset.source;
       if (next === source) return;
+      const current = views.get(source);
+      if (current?.tiles === tiles) current.scrollTop = gallery.scrollTop;
       source = next;
       if (["products", "avatars"].includes(source)) element = source;
       page = undefined;
@@ -237,40 +285,27 @@
         ({ name, token, reference }) => ({ name, token, reference }),
       ),
     };
-    const prompt = `Selected Soldy materials. These are references only, not approval to generate.\n${JSON.stringify(selection)}`;
+    const prompt =
+      selected.size === 1
+        ? "Use the attached image as a reference\n\nPrompt: "
+        : "Use the attached images as references\n\nPrompt: ";
     sending = true;
+    feedback.textContent = "";
+    copy.hidden = true;
     controls();
     try {
-      const caps = host.capabilities();
-      let result;
-      if (caps.updateModelContext)
-        result = await host.request("ui/update-model-context", {
-          structuredContent: selection,
-        });
-      else if (window.openai?.setWidgetState)
-        await window.openai.setWidgetState({
-          ...window.openai.widgetState,
-          ...selection,
-        });
-      else if (caps.message?.text)
-        result = await host.request("ui/message", {
-          role: "user",
-          content: [{ type: "text", text: prompt }],
-        });
-      else if (window.openai?.sendFollowUpMessage)
-        await window.openai.sendFollowUpMessage({ prompt });
-      else {
-        await navigator.clipboard.writeText(prompt);
-        feedback.textContent = "Copied. Paste the references into the chat.";
-        return;
-      }
-      if (result?.isError) throw Error("Selection unavailable");
-      saved = true;
-      feedback.textContent = "Selection shared. Continue in the chat.";
+      const message = await addChatReference(
+        host.capabilities(),
+        host.request,
+        selection,
+        prompt,
+      );
+      if (!expired) feedback.textContent = message;
     } catch {
+      if (expired) return;
       feedback.textContent = "Copy these references into the chat.";
       copy.hidden = false;
-      copy.value = prompt;
+      copy.value = `${JSON.stringify(selection)}\n\n${prompt}`;
       copy.select();
     } finally {
       sending = false;
@@ -287,12 +322,17 @@
         !Array.isArray(value.items)
       )
         return;
-      if (workspace && value.workspace_id === workspace) return;
-      workspace ??= value.workspace_id;
+      if (workspace) {
+        if (value.workspace_id !== workspace) expire();
+        return;
+      }
+      workspace = value.workspace_id;
       source = value.source;
       if (["products", "avatars"].includes(source)) element = source;
       search.value = value.search || "";
-      accept(value, false);
+      const view = viewFor(value.search || "");
+      view.page = value;
+      accept(view);
       grid.setAttribute("aria-busy", "false");
       controls();
     },
@@ -302,6 +342,8 @@
     },
     ready: controls,
     dispose() {
+      expired = true;
+      views.clear();
       requestId++;
       clearTimeout(timer);
     },

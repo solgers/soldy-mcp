@@ -56,7 +56,7 @@ export function registerAudioGeneration(
       _meta: creationResultTemplate,
       title: "Generate speech, change a voice or clone a voice",
       description:
-        "Submit the exact request and billing from get_quote with media_type=audio once after explicit user approval. Set count for 1-6 identical speech or voice change tasks. For different inputs use create_audio_batch. Cloning is single and requires permission to use the speaker's voice. The API charges actual usage, which may differ from the estimate. Check get_tasks with media_type=audio for speech and voice change, or get_audio_voices for clones. Never resubmit to check progress.",
+        "Submit the exact request and billing from get_quote with media_type=audio once after explicit user approval. Set count for 1-6 identical speech or voice change tasks. For different inputs use create_audio_batch. Speech and voice change open a card immediately, including count. Use jobs_wait for accepted task IDs without opening another card. Recheck only active IDs. Cloning is single and requires permission to use the speaker's voice. Check clones with get_audio_voices. The API charges actual usage, which may differ from the estimate. Never resubmit to check progress.",
       inputSchema: z.strictObject({
         request: audioRequest,
         count: outputCount.optional(),

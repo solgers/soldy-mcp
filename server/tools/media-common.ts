@@ -1,6 +1,24 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
+// Only these task states can reach the gallery and the text wait receipt.
+export const mediaTaskStatus = z
+  .enum([
+    "succeeded",
+    "failed",
+    "cancelled",
+    "canceled",
+    "pending",
+    "queued",
+    "running",
+    "processing",
+    "in_progress",
+    "generating",
+    "submitted",
+    "unknown",
+  ])
+  .catch("unknown");
+
 export const imageCount = z
   .int()
   .min(1)

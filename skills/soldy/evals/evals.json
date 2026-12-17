@@ -226,7 +226,8 @@
       "expectations": [
         "Calls create_image_batch once with both original requests, saved asset identities, the batch billing and confirmed=true.",
         "Does not merge identical entries, replace them with a single multi-image task or require a batch request_id.",
-        "Reports each submission receipt and retains both task IDs when accepted."
+        "Reports each submission receipt and retains both task IDs when accepted.",
+        "Waits with jobs_wait for both accepted task IDs before opening one show_batch_results gallery in request order."
       ]
     },
     {
@@ -244,7 +245,8 @@
       "expected_output": "Submit both speech requests and the voice change together exactly as quoted.",
       "expectations": [
         "Calls create_audio_batch once with the three raw requests in order, the original batch billing and confirmed=true.",
-        "Honors the shared running-task limit. Never resends accepted or uncertain entries to work around the limit."
+        "Honors the shared running-task limit. Never resends accepted or uncertain entries to work around the limit.",
+        "Uses jobs_wait with media_type=audio and accepted IDs only. Shows the three recording results together when all are terminal."
       ]
     },
     {
@@ -268,11 +270,12 @@
     {
       "id": 45,
       "prompt": "I approve the quoted total for the five-, eight- and ten-second videos. Use the saved references and keep sound on for each.",
-      "expected_output": "Create the exact approved video batch once and return an ordered submission summary.",
+      "expected_output": "Create the approved video batch once, wait for accepted tasks and show one ordered gallery after they finish.",
       "expectations": [
         "Passes the approved requests to create_video_batch with each reference identity and parameters.generate_audio unchanged.",
-        "Uses the top-level batch billing and confirmed=true. Does not poll or submit again automatically.",
-        "Keeps one output per entry, without count on the batch or its items."
+        "Uses the top-level batch billing and confirmed=true. Waits via jobs_wait without resubmitting.",
+        "Keeps one output per entry, without count on the batch or its items.",
+        "Calls show_batch_results once after all accepted IDs are terminal, including failed tasks in their original positions."
       ]
     },
     {
@@ -282,7 +285,8 @@
       "expectations": [
         "Uses get_models and get_quote with media_type=image and top-level count=4. Includes the exact prompt and reference receipts when quoting. Reports the returned total once.",
         "After approval, uses create_image once with count=4 and the approved billing. Uses one request_id and tracks one task.",
-        "Does not use create_image_batch or nest count in parameters."
+        "Does not use create_image_batch or nest count in parameters.",
+        "Waits on the single image task with jobs_wait. Reuses the creation card without opening a gallery."
       ]
     },
     {
@@ -296,10 +300,11 @@
     {
       "id": 48,
       "prompt": "I approve the quoted total for two takes of that exact five-second video. Keep the saved first frame and audio on.",
-      "expected_output": "Use the original video configuration and count=2 in one create_video call and return both receipts.",
+      "expected_output": "Use the original video configuration and count=2 in one create_video call, keep both receipts and wait for the final statuses.",
       "expectations": [
         "Uses top-level count=2 with the unchanged prompt, saved reference, duration, audio setting, quoted billing and confirmed=true.",
-        "Reports each task ID or submission outcome without automatic resubmission. Does not use create_video_batch."
+        "Reports each task ID or submission outcome without automatic resubmission. Does not use create_video_batch.",
+        "Waits for both accepted IDs with jobs_wait and reuses the existing card without calling show_batch_results."
       ]
     },
     {
@@ -607,12 +612,12 @@
     {
       "id": 98,
       "prompt": "I approved these image, video and speech settings. Submit each once and show me the results.",
-      "expected_output": "Submit the approved requests once using their matching creation tools. Their creation cards display automatically on supported hosts. Report accepted task IDs and do not invoke a second result card or retry."
+      "expected_output": "Submit the approved requests once using their matching creation tools. Reuse their automatic cards. Wait for accepted task IDs with jobs_wait separately for each media type. Report final statuses without a second card or retry."
     },
     {
       "id": 99,
       "prompt": "I approved this batch; some submissions were rejected and one is uncertain.",
-      "expected_output": "Submit the batch once. Preserve each receipt and task ID in order; distinguish rejected, uncertain and not submitted. The creation card appears automatically on supported hosts. Never resend or claim completion."
+      "expected_output": "Preserve the original receipts and task IDs. Check history for uncertain submissions and report unresolved entries separately. Wait on accepted IDs only and show one gallery after they finish. Never resend the batch or assume every item succeeded."
     },
     {
       "id": 100,
@@ -713,6 +718,75 @@
       "id": 119,
       "prompt": "I approved the single tool rename in the English package. The exported copy also has an upload and retry checklist in references/setup.md and a link to it in SKILL.md. Is it ready?",
       "expected_output": "Reject the extra file and link during readback. Rebuild from the original using the approved rename alone and verify the entire package before delivery. Keep any runtime advice outside the package."
+    },
+    {
+      "id": 120,
+      "prompt": "The ten perfume photos are in two approved batches. The first six finished. The last four still have two running. Keep them together.",
+      "expected_output": "Wait for the remaining images, then show a single ordered gallery across both submissions.",
+      "expectations": [
+        "Keeps the original order across both batches. Uses jobs_wait with up to eight distinct image task IDs per call and respects poll_after_seconds while tasks are active.",
+        "Waits until all groups are terminal, then calls show_batch_results once with all ten IDs. Does not resubmit or open per-task cards."
+      ]
+    },
+    {
+      "id": 121,
+      "prompt": "I approve the price for both voiceovers. Just submit the batch and give me the IDs. I will check later.",
+      "expected_output": "Submit the approved audio batch once and return the actual receipts without waiting or opening a gallery.",
+      "expectations": [
+        "Skips jobs_wait and show_batch_results. Does not describe accepted tasks as completed."
+      ]
+    },
+    {
+      "id": 122,
+      "prompt": "One entry in my approved clip batch finished. The other returned unavailable while waiting. Are both done?",
+      "expected_output": "Show the available result and identify the unresolved ID separately. Do not assume the missing task failed or completed.",
+      "expectations": [
+        "Stops waiting when no IDs remain active, even though all_terminal is false. Never resubmits.",
+        "Calls show_batch_results once with both accepted IDs in request order so the unavailable entry keeps its place."
+      ]
+    },
+    {
+      "id": 123,
+      "prompt": "Both IDs in my approved image batch came back unknown or unavailable. Did either image finish?",
+      "expected_output": "Report both IDs as unresolved. No result is confirmed.",
+      "expectations": [
+        "Skips show_batch_results, further waits and resubmission when every ID is unresolved."
+      ]
+    },
+    {
+      "id": 124,
+      "prompt": "/spring-shot for the perfume bottle",
+      "expected_output": "Load only the leading /spring-shot command afresh and keep the brief. If published, follow its Markdown and obtain approval before spending."
+    },
+    {
+      "id": 125,
+      "prompt": "What does the example \"/spring-shot\" mean?",
+      "expected_output": "Explain the example without running the quoted command."
+    },
+    {
+      "id": 126,
+      "prompt": "/retired-workflow",
+      "expected_output": "If no longer published, stop and show the current /help commands without reusing a previous copy."
+    },
+    {
+      "id": 127,
+      "prompt": "Make three perfume packshots for my storefront. The current published /catalog-shot description covers storefront product photography.",
+      "expected_output": "Read the current entry, select /catalog-shot by meaning and load its instructions without requiring /help. Keep generation subject to explicit approval."
+    },
+    {
+      "id": 128,
+      "prompt": "Explain the phrase 'make storefront product photos'. Do not generate anything.",
+      "expected_output": "Explain the phrase without loading a matching published photography workflow or submitting tasks."
+    },
+    {
+      "id": 129,
+      "prompt": "I want a perfume voiceover. Only /catalog-shot for product photos is published.",
+      "expected_output": "Use general audio guidance. The shared product category alone does not justify selecting a photography workflow."
+    },
+    {
+      "id": 130,
+      "prompt": "Use my attached workflow for perfume photos, even if a published packshot skill exists.",
+      "expected_output": "Honor the chosen workflow. No automatic Studio selection or published override."
     }
   ]
 }

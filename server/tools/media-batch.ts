@@ -9,7 +9,6 @@ import {
   SoldyHttpError,
 } from "../api/client.js";
 import { formatApiError, insufficientCreditsResult } from "../api/errors.js";
-import { creationResultTemplate } from "../ui/resources.js";
 import { submitAudio } from "./audio/generation.js";
 import { audioTask, availableAudioSlots } from "./audio/queries.js";
 import { batchAudioRequest } from "./audio/quote.js";
@@ -246,7 +245,7 @@ export function registerMediaBatches(
   strictImages: boolean,
 ) {
   const instructions =
-    "Use 1-6 complete requests in the same order and the top-level billing from get_quote. Submit once after approval of all inputs and the estimate. Each entry can spend credits, including repeated entries. Keep each task ID and check unknown outcomes before retrying. Get fresh approval for not_submitted entries.";
+    "Use 1-6 complete requests in the same order and the top-level billing from get_quote. Submit once after approval of all inputs and the estimate. Each entry can spend credits, including repeated entries. Keep each task ID and check unknown outcomes before retrying. Get fresh approval for not_submitted entries. No card opens on submission. Use jobs_wait for accepted IDs. Once no tasks remain active and at least one is terminal, call show_batch_results once with all accepted IDs in request order, including failed and unresolved tasks.";
   server.registerTool(
     "create_image_batch",
     {
@@ -254,7 +253,6 @@ export function registerMediaBatches(
       description: `Generate one image per Quick request. ${instructions}`,
       inputSchema: quickBatch,
       annotations,
-      _meta: creationResultTemplate,
     },
     (args, { signal }) =>
       submitBatch(client, "image", args, strictImages, signal),
@@ -266,7 +264,6 @@ export function registerMediaBatches(
       description: `Generate one video per Quick request. ${instructions}`,
       inputSchema: quickBatch,
       annotations,
-      _meta: creationResultTemplate,
     },
     (args, { signal }) =>
       submitBatch(client, "video", args, strictImages, signal),
@@ -278,7 +275,6 @@ export function registerMediaBatches(
       description: `Generate speech or change voices. Clone voices individually with create_audio. ${instructions}`,
       inputSchema: audioBatch,
       annotations,
-      _meta: creationResultTemplate,
     },
     (args, { signal }) =>
       submitBatch(client, "audio", args, strictImages, signal),

@@ -11,6 +11,7 @@ import { registerAudioVoices } from "./tools/audio/queries.js";
 import { registerAudioUpload } from "./tools/audio/upload.js";
 import { registerBatchResults } from "./tools/batch-results.js";
 import { registerDirectoryTools } from "./tools/directory.js";
+import { registerJobsWait } from "./tools/jobs-wait.js";
 import { registerMarketingTools } from "./tools/marketing/register.js";
 import { registerMediaBatches } from "./tools/media-batch.js";
 import { registerMediaQueries } from "./tools/media-queries.js";
@@ -68,12 +69,13 @@ export function createServer(
     return { server };
   }
 
-  registerSkillTool(server);
+  registerSkillTool(server, apiUrl);
   registerStudioStatus(server, client, webUrl);
   registerStudioMaterials(server, client);
   registerShowMaterials(server, client, webUrl);
   registerMaterialUpload(server, client);
   registerMediaQueries(server, client);
+  registerJobsWait(server, client);
   registerBatchResults(server, client, webUrl);
   registerMediaQuote(server, client);
   const submitCopies = registerMediaBatches(

@@ -14,7 +14,10 @@ export function registerShowMaterials(
     renderView(readView("materials/gallery.html.tmpl"), {
       styles: readView("materials/gallery.css"),
       bridge: readView("shared/card.js"),
-      script: readView("materials/gallery.js"),
+      script: [
+        readView("shared/reference.js"),
+        readView("materials/gallery.js"),
+      ].join("\n"),
     }),
   );
   registerResultResource(server, webUrl, "materials", readHtml);

@@ -16,27 +16,11 @@ import {
   resultDetails,
 } from "../ui/results.js";
 import { audioTaskId, readPresets } from "./audio/queries.js";
-import { readOnly, reply } from "./media-common.js";
+import { mediaTaskStatus, readOnly, reply } from "./media-common.js";
 import { mediaType, readBatch, taskId, taskLookup } from "./media-queries.js";
 import { audioDetails, quickDetails, quickReferences } from "./quick-result.js";
 
 const resourceUri = "ui://soldy/batch-results.html";
-const status = z
-  .enum([
-    "succeeded",
-    "failed",
-    "cancelled",
-    "canceled",
-    "pending",
-    "queued",
-    "running",
-    "processing",
-    "in_progress",
-    "generating",
-    "submitted",
-    "unknown",
-  ])
-  .catch("unknown");
 
 const galleryQuery = z.strictObject({
   media_type: mediaType,
@@ -90,7 +74,7 @@ async function gallery(
       const ref = {
         index,
         task_id,
-        status: task ? status.parse(task.status) : "unavailable",
+        status: task ? mediaTaskStatus.parse(task.status) : "unavailable",
       };
       if (!task) return ref;
       if (media_type === "audio") {
@@ -156,7 +140,7 @@ export function registerBatchResults(
     {
       title: "Show batch results",
       description:
-        "Display 1–24 specific image, video or audio tasks of one type in one gallery, 12 per page. Pass the submitted IDs in order, including failed tasks. Use get_tasks for text progress. No history lookup or generation.",
+        "Display 1–24 specific image, video or audio tasks of one type in one gallery, 12 per page. For independent batches, call once when jobs_wait shows no active tasks across groups and at least one terminal task. Pass all accepted IDs in request order, including failed and unresolved tasks. Also use to reopen requested previews. Use get_tasks for text progress. No history lookup or generation.",
       inputSchema: galleryQuery,
       annotations: readOnly,
       _meta: {

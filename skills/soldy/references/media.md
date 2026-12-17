@@ -1,6 +1,6 @@
 # Media generation
 
-Choose `media_type` by the requested output. Use it with `get_models`, `get_quote` and `get_tasks`. For a script or prompt alone, return text. For an existing task, go straight to results.
+Choose `media_type` by the requested output. Use it with `get_models`, `get_quote`, `jobs_wait` and `get_tasks`. For a script or prompt alone, return text. For an existing task, go straight to results.
 
 | Output | `media_type` | Inputs |
 | --- | --- | --- |
@@ -69,7 +69,18 @@ For `create_image` and `create_video`, use the creation tool's named fields at t
 
 Report the actual status and keep the media type and task ID. For audio use the returned `task.id` or `voice.id`. For multiple receipts, match `items` by zero-based `index` and report counts for `submitted`, `submission_failed`, `unknown` and `not_submitted`. Keep every accepted task ID. Check history or cloned voices for uncertain acceptance. Items marked `not_submitted` never reached generation. Reconnect if authorization expired. Requote and get approval for remaining items. Never automatically resend a batch.
 
-The creation tool displays a result card automatically on supported hosts. Do not open a second card, poll in chat or retry. If cards are unavailable, report the actual receipts and use get_tasks on request. For an explicitly requested multi-stage image or video run, wait on accepted IDs with `get_tasks`. Verify the selected output, quote the next stage with the actual references and check approval. Stop on a missing choice or approval, changed inputs, uncertain acceptance or a failed dependency.
+## Wait for new tasks
+
+Unless the user requests submission only, wait for new image, video, speech and voice change tasks. For clones, use `get_audio_voices` with the returned voice ID.
+
+1. Call `jobs_wait` with `media_type` and 1–8 distinct `task_ids` in request order. This read-only call opens no card. Each call waits up to 15 seconds by default (`timeout_seconds` 0–15, 0 for a snapshot).
+2. Track `items` by `task_id` across groups. When `poll_after_seconds` is present, wait that long before checking only active IDs again, including `timeout`. Stop checking a group when this field is absent, even if `all_terminal` is false. Report lookup errors, `unknown` and `unavailable` separately as unresolved. Stop if the user cancels. Never resubmit to check progress.
+3. Report confirmed outcomes. For text-only delivery or hosts without cards, use `get_tasks` for results. Otherwise follow the submission type.
+
+- **Single or `count`.** Reuse the automatic card from `create_image`, `create_video` or `create_audio` even when it covers several tasks. Never open a duplicate.
+- **Independent batches.** The three `create_*_batch` tools return receipts without a card. For each media type, wait until no IDs remain active across groups. If at least one task is terminal (succeeded, failed or canceled), call `show_batch_results` once with all accepted IDs in original order, including failed and unresolved tasks. The gallery keeps placeholders for unavailable IDs. Split only sets larger than 24 IDs. If every ID is unresolved, report that in text and skip the gallery. Report entries without IDs separately.
+
+For an explicitly requested multi-stage image or video run, verify the selected output with `get_tasks`, quote the next stage with the actual references and check approval. Stop on a missing choice or approval, changed inputs, uncertain acceptance or a failed dependency.
 
 ## Results and history
 

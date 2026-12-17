@@ -523,7 +523,7 @@ export function quickOperations(
     };
   }
 
-  async function readTask(media_type: "image" | "video", task_id: string) {
+  async function readRecord(media_type: "image" | "video", task_id: string) {
     // The status endpoint can poll a provider. Verify membership first.
     if (client.authorizedWorkspaceId)
       await readQuickAttempts(client, media_type, task_id);
@@ -534,7 +534,12 @@ export function quickOperations(
         : undefined,
     );
     if (resp.code !== 0 || !resp.data) throw new Error(formatApiError(resp));
-    return resolveQuickTask(client, media_type, task_id, resp.data);
+    return resp.data;
+  }
+
+  async function readTask(media_type: "image" | "video", task_id: string) {
+    const record = await readRecord(media_type, task_id);
+    return resolveQuickTask(client, media_type, task_id, record);
   }
 
   async function prepareSubmission(
@@ -557,7 +562,7 @@ export function quickOperations(
     const send = await prepareSubmission(...args);
     return send();
   }
-  return { readTask, submit, prepareSubmission };
+  return { readTask, readRecord, submit, prepareSubmission };
 }
 
 export function registerGenerationTools(
@@ -570,7 +575,7 @@ export function registerGenerationTools(
 ) {
   registerGenerationResult(server, webUrl);
   const quoteReminder =
-    "Show the get_quote estimate and wait for user approval.";
+    "Show the get_quote estimate and wait for user approval. The result card opens on submission, including count. Use jobs_wait for accepted task IDs without opening another card. Recheck only active IDs.";
   const referenceHelp =
     " For saved uploads use {url, material_id}. For existing products, avatars, setups or Quick outputs use {url, source_type, source_id} with product, avatar, setup or generation. Optional product_urls selects extra product views. output_index selects a generated output. For @name use the resolved token in the prompt and its matching reference with reference_key in the input slot.";
   const mediaType = z.enum(["image", "video"]);

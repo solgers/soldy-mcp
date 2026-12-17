@@ -134,6 +134,7 @@ export interface BrandTask {
 
 export class SoldyAPIClient {
   private cachedWorkspaceId: string | null = null;
+  private batchSignal?: AbortSignal;
 
   /** Short-lived cache for listProjects (avoids redundant calls during resources/list). */
   private projectsCache: { data: Project[]; expires: number } | null = null;
@@ -252,8 +253,9 @@ export class SoldyAPIClient {
 
   // A single approval must never fan out under different credentials, even
   // when another tool call refreshes the browser login between groups.
-  async forBatch(): Promise<SoldyAPIClient> {
+  async forBatch(signal?: AbortSignal): Promise<SoldyAPIClient> {
     const key = await this.getApiKey();
+    signal?.throwIfAborted();
     let invalidation: Promise<void> | undefined;
     const batch = new SoldyAPIClient(
       this.baseUrl,
@@ -265,6 +267,7 @@ export class SoldyAPIClient {
       this.authOptions,
     );
     batch.cachedWorkspaceId = this.cachedWorkspaceId;
+    batch.batchSignal = signal;
     return batch;
   }
 
@@ -354,9 +357,15 @@ export class SoldyAPIClient {
       !this.authOptions.bearer &&
       !this.authOptions.readOnly &&
       usesModelCatalog(path);
+    // A bounded wait applies to every GET, including workspace and lineage reads.
+    const signal =
+      this.batchSignal && opts?.signal
+        ? AbortSignal.any([this.batchSignal, opts.signal])
+        : (this.batchSignal ?? opts?.signal);
+    signal?.throwIfAborted();
     const res = await fetch(url, {
       method,
-      signal: opts?.signal,
+      signal,
       headers: {
         ...(await this.headers()),
         ...(selectMCPCatalog && { "X-Soldy-Model-Surface": "mcp" }),

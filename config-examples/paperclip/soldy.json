@@ -36,7 +36,7 @@
     }
   ],
   "reviewedTools": {
-    "reviewedAt": "2026-12-16",
+    "reviewedAt": "2026-12-17",
     "sourceUrl": "https://github.com/solgers/soldy-mcp/tree/main/server/tools",
     "read": [
       "get_audio_voices",
@@ -54,13 +54,14 @@
       "get_studio_materials",
       "get_tasks",
       "get_workspaces",
+      "jobs_wait",
       "load_skill",
-      "parse_product_url",
-      "show_batch_results",
+      "open_hook_presets",
+      "open_marketing_presets",
       "open_marketing_result",
       "open_marketing_studio",
-      "open_marketing_presets",
-      "open_hook_presets",
+      "parse_product_url",
+      "show_batch_results",
       "show_materials",
       "show_quick_result",
       "show_recast_result",

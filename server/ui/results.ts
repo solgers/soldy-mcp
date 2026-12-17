@@ -63,7 +63,10 @@ export function resultDetails(webUrl: string) {
     galleryScript: readView("results/gallery.js"),
     galleryStyles: readView("results/gallery.css"),
     detailStyles: readView("results/details.css"),
-    detailScript: readView("results/details.js"),
+    detailScript: [
+      readView("shared/reference.js"),
+      readView("results/details.js"),
+    ].join("\n"),
     webOrigin: JSON.stringify(new URL(webUrl).origin),
   };
 }

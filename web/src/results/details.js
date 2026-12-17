@@ -185,51 +185,14 @@ function resultView(webOrigin, safe, host) {
     note.setAttribute("role", "status");
     button.onclick = async () => {
       const prompt = `Use the attached ${data.kind} as a reference\n\nPrompt: `;
-      const context = JSON.stringify(selection);
       button.disabled = true;
       try {
-        const caps = host.capabilities();
-        const drafts = caps.experimental?.["openai/message"];
-        // Standard ui/message sends immediately. Only a host advertising the
-        // draft extension can append both a removable context and editable text.
-        if (
-          caps.message?.text &&
-          drafts &&
-          typeof drafts === "object" &&
-          !Array.isArray(drafts)
-        ) {
-          const r = await host.call("ui/message", {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text: context,
-                _meta: { "openai/title": "Context" },
-              },
-              { type: "text", text: prompt },
-            ],
-            _meta: { "openai/message": { target: "active", send: false } },
-          });
-          if (r?.isError) throw Error("Draft declined");
-          note.textContent = "Added to draft";
-          return;
-        }
-        if (caps.updateModelContext) {
-          const r = await host.call("ui/update-model-context", {
-            structuredContent: selection,
-          });
-          if (r?.isError) throw Error("Selection declined");
-        } else if (window.openai?.setWidgetState) {
-          await window.openai.setWidgetState({
-            ...window.openai.widgetState,
-            ...selection,
-          });
-        } else {
-          await navigator.clipboard.writeText(`${context}\n\n${prompt}`);
-          note.textContent = "Reference copied. Paste it into chat.";
-          return;
-        }
-        note.textContent = "Reference selected";
+        note.textContent = await addChatReference(
+          host.capabilities(),
+          host.call,
+          selection,
+          prompt,
+        );
       } catch {
         note.textContent = `Use task ${data.task_id}, preview ${previewIndex + 1} in chat.`;
       } finally {
