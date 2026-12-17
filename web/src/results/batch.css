@@ -1,0 +1,297 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none;
+}
+body,
+figure {
+  margin: 0;
+  min-width: 0;
+}
+#notice {
+  margin: 12px 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#notice:empty {
+  display: none;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+:root:has(.batch-grid) {
+  background: transparent;
+}
+#grid:has(> .batch-grid) {
+  padding: 16px;
+  border-radius: 20px;
+}
+#grid:has(> .batch-grid):not(:has(.result-wait, .generation-status)) {
+  background: var(--surface);
+}
+.batch-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.batch-header strong {
+  font-weight: 600;
+  color: var(--fg);
+}
+.batch-count {
+  margin-inline-end: auto;
+}
+.batch-header button {
+  border: 0;
+  border-radius: 50%;
+  width: 30px;
+  height: 30px;
+  background: white;
+  color: #111;
+  box-shadow: var(--button-shadow);
+  font-size: 20px;
+}
+.batch-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 760px;
+  overflow: auto;
+}
+.batch-grid:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 520px) {
+  .batch-grid:has(> :nth-child(3)):not(:has(> :nth-child(4):last-child)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 354px) {
+  .batch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.batch-tile {
+  container-type: inline-size;
+  --dot-step: 17px;
+  overflow: hidden;
+  position: relative;
+  border-radius: 8px;
+  background: var(--tile);
+}
+.batch-tile .result-panel.is-quick:not(:fullscreen),
+.batch-tile .wait-stage {
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: inherit;
+}
+.batch-tile .result-panel.is-quick.is-audio {
+  --wave-height: min(52%, calc(100% - 96px));
+  background:
+    linear-gradient(155deg, #0005, transparent 55%),
+    linear-gradient(#626262, #989898 42%, #191919);
+}
+.batch-tile .audio-wave {
+  inset-inline: 5%;
+}
+.batch-tile .audio-wave > svg:first-child {
+  stroke: #0006;
+}
+.batch-tile
+  .result-panel.is-quick:not(.is-audio, :fullscreen, :has(.generation-status)) {
+  background: light-dark(#e4e4e4, #343536);
+}
+.batch-tile .result-stage .result-refs {
+  position: absolute;
+  inset: 9px 9px auto auto;
+  overflow: hidden;
+  gap: 10px;
+  pointer-events: none;
+}
+.batch-tile .result-refs img.result-ref {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.batch-tile .result-wait {
+  background: transparent;
+  padding: 0;
+  border-radius: inherit;
+}
+.batch-tile .wait-info {
+  padding: 10px 4px 6px;
+  gap: 6px;
+}
+.batch-tile .wait-info > svg,
+.batch-tile .wait-prompt {
+  display: none;
+}
+.batch-tile .wait-title strong {
+  font-size: 13px;
+}
+.batch-tile .wait-title span {
+  font-size: 11px;
+}
+/* Keep tile actions reachable by keyboard and touch without intercepting playback. */
+.batch-actions {
+  --action-size: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--action-size);
+  gap: 6px;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 8px;
+  align-content: end;
+  visibility: hidden;
+  pointer-events: none;
+  background: rgb(0 0 0 / 25%);
+}
+.batch-tile:has(video) .batch-actions {
+  align-content: start;
+}
+.batch-tile:has(audio) .batch-actions {
+  background: linear-gradient(transparent 65%, #0005);
+}
+.batch-tile:focus-within .batch-actions,
+.batch-actions:has(:disabled) {
+  visibility: visible;
+}
+@media (hover: hover) {
+  .batch-tile:hover .batch-actions {
+    visibility: visible;
+  }
+  /* Retain keyboard focus when tabbing from the tile into its controls. */
+  .batch-tile:not(:hover, :focus-visible, :has(:focus-visible)) .batch-actions {
+    opacity: 0;
+  }
+  .batch-tile:has(video, audio):is(:hover, :focus-visible, :has(:focus-visible))
+    :is(.result-refs, .audio-caption) {
+    visibility: hidden;
+  }
+}
+@media (hover: none) {
+  .batch-tile:has(video, audio):focus-within :is(.result-refs, .audio-caption) {
+    visibility: hidden;
+  }
+}
+.batch-tile:focus-visible .batch-actions {
+  border-radius: inherit;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.batch-actions button {
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: auto;
+  border: 0;
+  border-radius: 6px;
+  background: white;
+  color: #171717;
+  box-shadow: 0 2px 4px #0001;
+  padding: 0;
+  min-height: var(--action-size);
+  font:
+    600 12px / 1.25 system-ui,
+    sans-serif;
+}
+.batch-tile .batch-actions svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.batch-actions .result-download {
+  display: contents;
+}
+.batch-actions .result-download-button {
+  grid-column: 2;
+  font-size: 0;
+}
+.batch-actions .result-download svg {
+  grid-area: 1 / 2;
+  place-self: center;
+  color: #171717;
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+}
+.batch-actions .result-download-button:disabled {
+  opacity: 1;
+}
+.batch-actions .result-download-button:disabled::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  --dot-step: 6px;
+}
+.batch-actions .result-download-button:disabled ~ svg,
+.batch-actions [role="status"]:empty {
+  display: none;
+}
+.batch-actions [role="status"]:not(:empty) {
+  position: absolute;
+  inset-inline: 8px;
+  bottom: calc(14px + var(--action-size));
+  color: white;
+  background: #000b;
+  padding: 4px 6px;
+  border-radius: 6px;
+  max-height: calc(100% - 24px - var(--action-size));
+  overflow-y: auto;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.batch-tile:has(video) .batch-actions [role="status"]:not(:empty) {
+  bottom: auto;
+  top: calc(14px + var(--action-size));
+  max-height: calc(100% - 54px - var(--action-size));
+}
+.batch-tile:has(audio) .batch-actions [role="status"]:not(:empty) {
+  top: 8px;
+  bottom: auto;
+  max-height: calc(50% - 40px);
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .batch-actions {
+    --action-size: 32px;
+  }
+}
+@container (width < 240px) {
+  .batch-tile .result-panel.is-quick:not(:fullscreen) .player-bar {
+    padding: 16px 2px 3px;
+    gap: 0;
+  }
+  .batch-tile .result-panel.is-quick:not(:fullscreen) .player-time {
+    display: none;
+  }
+  .batch-tile
+    .result-panel.is-quick:not(:fullscreen)
+    .player-bar
+    .player-button {
+    width: 28px;
+    height: 28px;
+  }
+}

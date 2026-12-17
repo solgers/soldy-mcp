@@ -52,7 +52,7 @@ export const quickQuery = z.strictObject({
     .record(z.string().min(1), z.union([z.string(), z.number(), z.boolean()]))
     .optional()
     .describe(
-      "Other explicit registry settings such as generate_audio or num_images. Named filters take precedence.",
+      "Other explicit registry settings such as generate_audio. Named filters take precedence.",
     ),
 });
 export type QuickQuery = z.infer<typeof quickQuery>;
@@ -111,6 +111,16 @@ export function profileSettings(
     !controls.has("resolution")
   )
     controls.set("resolution", "480p");
+  // A missing or inactive quantity control means one output. Evaluate when
+  // against the same mode, settings and normalized resolution as the filter.
+  if (
+    image &&
+    controls.get("num_images") === 1 &&
+    !activeParameters(params, mode, controls).active.some(
+      (param) => param.key === "num_images",
+    )
+  )
+    controls.delete("num_images");
   return controls;
 }
 
@@ -173,7 +183,7 @@ function settingMismatch(p: ModelParam, value: unknown) {
   }
 }
 
-function slotMax(p: ModelParam, provider: string, mode: string) {
+export function slotMax(p: ModelParam, provider: string, mode: string) {
   if (p.max_count) return p.max_count;
   // Quick omits max_count on legacy single-image slots (effectiveSlotMaxCount).
   if (
@@ -262,7 +272,11 @@ export function querySettings({
 }
 
 // All requested controls must coexist in one mode and reference profile.
-export function filterQuickModels(entries: QuickModel[], query: QuickQuery) {
+export function filterQuickModels(
+  entries: QuickModel[],
+  query: QuickQuery,
+  requireMask = false,
+) {
   const { mode, files } = query;
   let inputs = query.inputs;
   if (files) {
@@ -276,7 +290,14 @@ export function filterQuickModels(entries: QuickModel[], query: QuickQuery) {
     inputs = counts;
   }
   const settings = querySettings(query);
-  if (!mode && !inputs && !settings.size) return { models: entries };
+  if (!mode && !inputs && !settings.size && !requireMask)
+    return { models: entries };
+
+  const maskConflict =
+    requireMask &&
+    ["ratio", "resolution", "image_size", "aspect_ratio"].some((key) =>
+      settings.has(key),
+    );
 
   const condition =
     inputs &&
@@ -287,6 +308,23 @@ export function filterQuickModels(entries: QuickModel[], query: QuickQuery) {
   const exclusions: { id: string; reasons: string[] }[] = [];
   for (const entry of entries) {
     const reasons = new Set<string>();
+    if (requireMask) {
+      if (
+        !entry.supports_image_mask ||
+        !entry.modes?.includes("image_to_image")
+      )
+        reasons.add("Image mask editing unavailable");
+      if (mode && mode !== "image_to_image")
+        reasons.add("Mask editing requires image_to_image");
+      if (inputs && !inputs.image)
+        reasons.add("Mask editing requires a base image");
+      if (maskConflict)
+        reasons.add("Mask editing preserves the base size and ratio");
+      if (reasons.size) {
+        exclusions.push({ id: entry.id, reasons: [...reasons] });
+        continue;
+      }
+    }
     const profiles = entry.input_profiles?.length
       ? entry.input_profiles
       : (entry.modes ?? []).map((mode) => ({
@@ -297,6 +335,7 @@ export function filterQuickModels(entries: QuickModel[], query: QuickQuery) {
     const matches = profiles.flatMap((profile) => {
       if (
         !entry.modes?.includes(profile.mode) ||
+        (requireMask && profile.mode !== "image_to_image") ||
         (mode && mode !== profile.mode)
       )
         return [];

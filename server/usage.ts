@@ -10,44 +10,60 @@ export type Usage = (
 ) => void;
 
 // Only registered, known tool names may leave the server. Never send arbitrary RPC names or arguments.
+const mediaQueries = [
+  "get_models",
+  "get_quote",
+  "get_tasks",
+  "show_batch_results",
+];
 const groups = {
   marketing: [
-    "get_marketing_templates",
-    "open_marketing_presets",
     "open_marketing_studio",
+    "open_marketing_presets",
+    "get_marketing_templates",
     "get_marketing_quote",
     "create_marketing_video",
     "open_marketing_result",
     "get_marketing_generations",
   ],
   recast: [
-    "open_recast_showcases",
+    "show_recast_showcases",
     "get_recast_showcase_page",
     "get_recast_templates",
     "upload_recast_video",
     "get_recast_reference",
-    "open_recast_studio",
+    "show_recast_studio",
     "get_recast_quote",
     "create_recast_video",
-    "open_recast_result",
+    "show_recast_result",
   ],
   hooks: ["get_hook_presets", "open_hook_presets"],
+  audio: [
+    "get_audio_voices",
+    "upload_audio",
+    "create_audio",
+    "create_audio_batch",
+  ],
   quick: [
+    // The read-only directory retains these two Quick names.
     "get_quick_models",
-    "get_quick_quote",
+    "get_quick_tasks",
     "finalize_quick_draft",
     "create_image",
+    "create_image_batch",
     "create_video",
-    "open_quick_result",
-    "get_quick_tasks",
+    "create_video_batch",
+    "show_quick_result",
     "retry_quick_task",
     "delete_quick_task",
   ],
   shared: [
+    ...mediaQueries,
     "load_skill",
     "get_workspaces",
     "select_workspace",
     "get_studio_materials",
+    "show_materials",
     "get_studio_generation_status",
     "get_avatars",
     "upload_material",
@@ -83,19 +99,27 @@ export function toolUsage(name: unknown, input: unknown) {
   if (!studio) return;
   const args = typeof input === "object" && input !== null ? input : {};
   if (
+    (mediaQueries.includes(name) || name === "show_quick_result") &&
+    "media_type" in args
+  ) {
+    if (args.media_type === "audio") studio = "audio";
+    if (args.media_type === "image" || args.media_type === "video")
+      studio = "quick";
+  }
+  if (
     name === "get_studio_generation_status" &&
     "studio" in args &&
     (args.studio === "marketing" || args.studio === "recast")
   )
     studio = args.studio;
   const kind =
-    /^(?:get_(?:recast_reference|studio_generation_status|quick_tasks)|get_recast_showcase_page|open_(?:marketing|recast|quick)_result)/.test(
+    /^(?:get_(?:recast_reference|studio_generation_status|quick_tasks|tasks)|get_recast_showcase_page|(?:open_marketing_result|show_(?:(?:recast|quick)_result|batch_results)))/.test(
       name,
     )
       ? "readback"
-      : /^get_(marketing|recast|quick)_quote$/.test(name)
+      : name.endsWith("_quote")
         ? "estimate"
-        : /^(create_(marketing|recast)_video|create_image|create_video|retry_quick_task|finalize_quick_draft)$/.test(
+        : /^(create_(marketing|recast)_video|create_(image|video|audio)(_batch)?|retry_quick_task|finalize_quick_draft)$/.test(
               name,
             )
           ? "generate"
@@ -106,9 +130,13 @@ export function toolUsage(name: unknown, input: unknown) {
     action_type: kind,
   };
   const preset =
-    name === "open_marketing_studio" && "marketing_template_id" in args
-      ? args.marketing_template_id
-      : name === "open_recast_studio" && "template_id" in args
+    name === "get_marketing_quote" &&
+    "configuration" in args &&
+    args.configuration !== null &&
+    typeof args.configuration === "object" &&
+    "marketing_template_id" in args.configuration
+      ? args.configuration.marketing_template_id
+      : name === "show_recast_studio" && "template_id" in args
         ? args.template_id
         : undefined;
   if (
@@ -118,15 +146,18 @@ export function toolUsage(name: unknown, input: unknown) {
     props.preset_id = preset;
   if (name === "upload_ticket") props.upload_stage = "ticket";
   if (
-    ["upload_material", "upload_complete", "upload_studio_material"].includes(
-      name,
-    )
+    [
+      "upload_material",
+      "upload_audio",
+      "upload_complete",
+      "upload_studio_material",
+    ].includes(name)
   )
     props.upload_stage = "save";
   if (name === "upload_ticket" || name === "upload_complete")
     props.upload_method = "direct";
   if (name === "upload_studio_material") props.upload_method = "card";
-  if (name === "upload_material")
+  if (name === "upload_material" || name === "upload_audio")
     props.upload_method =
       "file" in args ? "file" : "source_url" in args ? "url" : "unknown";
   return props;

@@ -27,19 +27,22 @@ Run `bun run test:package` to build and unpack the distributable, start its decl
 
 ## What always runs
 
-Read-only & cheap endpoints:
+The smoke test checks the following read-only operations.
 
-- `list_tools`
-- Quick Generator: `get_quick_models` and `get_quick_tasks`, each exercised with both media types.
-- Marketing Studio: `get_marketing_generations`, `get_marketing_templates`
-  (template drift check)
+- `client.listTools()` verifies tool discovery.
+- `get_models` and `get_tasks` each run with `media_type` set to `image`, `video` and `audio`. Every task list must include `items`. The audio catalog must provide speech, voice change and cloning options.
+- `get_marketing_generations` and `get_marketing_templates` check Marketing Studio history and templates.
+
+## Local batch checks
+
+From the repository root, run `cd tests && bun run bin/run.ts mcp-media-queries && bun run bin/run.ts mcp-audio-studio`. These scenarios use fixture responses to check model selection, approval, per-entry outcomes and task reads without spending credits.
 
 ## What is skipped
 
-The `_generate` tools spend credits and take minutes, so they are skipped by
-default. Run them manually with the argument shapes printed in the skip notes:
+The smoke test skips paid creation. Use top-level `count` for identical settings and batch tools for different settings. Show the estimate and obtain approval for the configuration and quantity before submitting.
 
-- `create_video`, `create_image`
+- `create_video`, `create_image`, `create_audio`
+- `create_video_batch`, `create_image_batch`, `create_audio_batch`
 - `create_marketing_video`
 
 ## Exit code

@@ -5,14 +5,14 @@
   "policy": "explicit",
   "requestedScopes": ["soldy:workspace", "offline_access"],
   "capability": "write",
-  "supportedActions": "soldy:workspace grants access to one user-selected workspace. Agents can read templates, materials, models and task results, request quotes, upload media and save products and avatars. Four creation tools spend credits and delete_quick_task removes a terminal task. offline_access enables refresh. Soldy does not offer separate read and write scopes on this endpoint.",
+  "supportedActions": "soldy:workspace grants access to one user-selected workspace. Agents can read templates, materials, models and task results, request quotes, upload media and save products and avatars. Audio Studio exposes the caller’s own voices and tasks in the organization. Single and batch generation, voice cloning, retries and final renders can spend credits. Each batch can start up to six jobs. Repeating a batch can spend credits again. delete_quick_task removes a terminal task. offline_access enables refresh. Soldy does not offer separate read and write scopes on this endpoint.",
   "evidence": [
     "https://github.com/solgers/soldy-mcp",
     "https://github.com/solgers/soldy-mcp/tree/main/server/tools",
     "https://mcp.soldy.ai/.well-known/oauth-protected-resource/mcp",
     "https://api.soldy.ai/.well-known/oauth-authorization-server"
   ],
-  "reviewedAt": "2026-12-14",
+  "reviewedAt": "2026-12-16",
   "liveProof": "not-run",
   "evidenceLimit": "Checked the public challenge, resource metadata and issuer metadata. Classified the workspace-bound tool list using local SDK discovery. Paperclip sign-in, runtime permissions, refresh and revocation remain unverified."
 }

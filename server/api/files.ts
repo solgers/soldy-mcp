@@ -30,7 +30,7 @@ export function resolveLocalFilePath(input: string): string {
 /**
  * Detect if a string is a local file path (not a URL).
  */
-function isLocalPath(s: string): boolean {
+export function isLocalPath(s: string): boolean {
   if (s.startsWith("http://") || s.startsWith("https://")) return false;
   if (
     s.startsWith("/") ||

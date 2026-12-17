@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Soldy materials</title>
+  <style>{{styles}}</style>
+</head>
+<body>
+<main aria-labelledby="heading">
+  <header>
+    <h1 id="heading">Materials</h1>
+    <label>
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8.6" cy="8.6" r="5.7"/><path d="m13 13 4.2 4.2"/></svg>
+      <input id="search" type="search" aria-label="Search materials by name" placeholder="Search or @name" maxlength="200" autocomplete="off" disabled>
+    </label>
+  </header>
+  <nav aria-label="Material source">
+    <button data-source="uploads" aria-pressed="true" disabled>Uploads</button>
+    <button data-source="elements" aria-pressed="false" disabled>Elements</button>
+    <button data-source="generations" aria-pressed="false" disabled>Generations</button>
+  </nav>
+  <div id="categories" role="group" aria-label="Element type" hidden>
+    <button data-source="products" aria-pressed="true">Products</button>
+    <button data-source="avatars" aria-pressed="false">Avatars</button>
+  </div>
+  <div id="gallery">
+    <div id="grid" role="group" aria-label="Available images" aria-busy="true"></div>
+    <p id="notice" role="status"></p>
+    <button id="retry" hidden>Try again</button>
+    <button id="more" hidden>Load more</button>
+  </div>
+  <footer>
+    <div id="selection" role="group" aria-label="Selected materials"></div>
+    <button id="confirm" disabled>Use selection</button>
+  </footer>
+  <p id="feedback" role="status"></p>
+  <textarea id="copy" aria-label="Copy selected references into the chat" rows="3" readonly hidden></textarea>
+</main>
+<script>
+{{bridge}}
+{{script}}
+</script>
+</body>
+</html>

@@ -124,8 +124,21 @@ export function createFixture() {
             description_info: { name: upload.name },
           });
         }
+        case "/api/v1/public/image/models":
+          return success([
+            {
+              id: "gpt-image-2",
+              provider: "pilot",
+              modes: ["text_to_image", "image_to_image"],
+              params: [
+                { key: "num_images", type: "int", min: 1, max: 4, default: 4 },
+                { key: "image_urls", type: "file", modes: ["image_to_image"] },
+              ],
+            },
+          ]);
         case "/api/v1/public/project/image/generate": {
           const payload = JSON.parse((await readBody()).toString());
+          assert.equal(payload.num_images, 1);
           assert.equal(payload.workspace_id, workspace);
           state.imageRequests += 1;
           const { idempotency_key: key, ...input } = payload;

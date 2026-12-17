@@ -230,6 +230,38 @@ for (const stateless of [false, true]) {
     ).tools.map((tool) => tool.name);
     assert.ok(normal.includes("create_video") && normal.includes("load_skill"));
     for (const name of [
+      "get_models",
+      "get_quote",
+      "get_tasks",
+      "get_marketing_templates",
+      "get_hook_presets",
+      "show_materials",
+      "show_batch_results",
+      "create_audio",
+      "create_image_batch",
+      "create_video_batch",
+      "create_audio_batch",
+    ])
+      assert.ok(normal.includes(name), name);
+    for (const name of [
+      "show_marketing_studio",
+      "show_marketing_presets",
+      "show_hook_presets",
+      "get_quick_models",
+      "get_quick_quote",
+      "get_quick_tasks",
+    ])
+      assert.ok(!normal.includes(name), name);
+    for (const name of [
+      "get_models",
+      "get_quote",
+      "get_tasks",
+      "get_audio_voices",
+      "upload_audio",
+      "create_audio",
+      "create_image_batch",
+      "create_video_batch",
+      "create_audio_batch",
       "create_video",
       "create_image",
       "create_marketing_video",
@@ -238,7 +270,8 @@ for (const stateless of [false, true]) {
       "upload_ticket",
       "select_workspace",
       "load_skill",
-      "open_marketing_studio",
+      "show_materials",
+      "show_batch_results",
     ]) {
       const blocked = CallToolResultSchema.parse(
         await read("tools/call", { name, arguments: {} }),
@@ -257,7 +290,7 @@ for (const stateless of [false, true]) {
     for (const invoke of [read, write]) {
       const lookup = CallToolResultSchema.parse(
         await invoke("tools/call", {
-          name: "get_quick_models",
+          name: invoke === read ? "get_quick_models" : "get_models",
           arguments: {
             media_type: "video",
             duration: 23,
@@ -265,6 +298,7 @@ for (const stateless of [false, true]) {
           },
         }),
       );
+      assert.ok(!lookup.isError, JSON.stringify(lookup.content));
       const matches =
         invoke === read
           ? lookup.structuredContent?.items

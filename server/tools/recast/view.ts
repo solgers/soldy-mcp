@@ -21,7 +21,7 @@ export function renderShowcaseGallery(studioUrl: string): string {
         '<input type="file" id="material-file" accept="image/jpeg,image/png,image/webp" hidden>',
       linkFooter: readView("recast/material-link.html.tmpl"),
     }),
-    sharedScript: `${renderDownloadScript()}\n${readView("shared/studio.js")}`,
+    sharedScript: `${renderDownloadScript()}\n${readView("shared/template-browser.js")}\n${readView("shared/studio.js")}`,
     script: readView("recast/gallery.js"),
     editor: renderView(readView("recast/studio.html.tmpl"), {
       generateButton: readView("shared/generate-button.html.tmpl"),

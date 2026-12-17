@@ -84,7 +84,6 @@
   const browser = createTemplateBrowser({
     section: document.getElementById("picker"),
     grid: gallery,
-    showCaptions: false,
     tabs: [
       ["explore", "Explore"],
       ["trending", "Trending"],
@@ -100,7 +99,6 @@
     describe: (item) => ({
       id: item.template_id,
       name: item.name,
-      label: "Recast",
       poster: item.poster || item.referencePoster,
       preview: item.video,
     }),

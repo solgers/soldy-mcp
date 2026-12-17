@@ -8,9 +8,15 @@ import {
 } from "../../api/client.js";
 import { insufficientCreditsResult } from "../../api/errors.js";
 import { seedanceShareUrl } from "../../ui/links.js";
-import { appAndModel, mediaOrigins } from "../../ui/resources.js";
-import { generationResult, resultTemplate } from "../../ui/results.js";
+import { appAndModel } from "../../ui/resources.js";
+import {
+  generationResult,
+  mediaUrl,
+  referenceImages,
+  resultTemplate,
+} from "../../ui/results.js";
 import { media } from "../assets/materials.js";
+import { resolveGenerationDisplay } from "../generation-display.js";
 import {
   MODULE_ENUM_VALUES,
   RATIO_OPTIONS,
@@ -218,6 +224,23 @@ export function registerMarketingGeneration(
   );
 }
 
+const resultUrl = z.string().transform(mediaUrl);
+const resultUrls = z.union([resultUrl, z.array(resultUrl)]).nullish();
+
+// Older API-key responses contain the full request and provider payloads.
+// The card only needs the selected template, public imagery and display fields.
+const marketingSnapshot = z.object({
+  marketing_template_id: z.string().optional(),
+  image_url: z
+    .array(
+      z.object({
+        thumbnail_url: z.string().nullish(),
+        url: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+
 export async function readMarketingGeneration(
   client: SoldyAPIClient,
   webUrl: string,
@@ -228,10 +251,22 @@ export async function readMarketingGeneration(
   });
   if (response.code !== 0)
     throw new Error(response.msg || "Could not read task");
-  const task = z
+  const { request, hook, ...task } = z
     .object({
       status: z.string(),
-      result: z.record(z.string(), z.unknown()).nullish(),
+      result: z
+        .object({
+          target_url: resultUrls,
+          video_url: resultUrls,
+          thumbnail_url: resultUrl.nullish(),
+        })
+        .nullish(),
+      request: marketingSnapshot.nullish().catch(undefined),
+      hook: z
+        .object({ name: z.string(), source_type: z.literal("system") })
+        .nullish()
+        .catch(undefined),
+      created_at: z.string().optional(),
       failure_reason: z.string().optional(),
       prompt: z.string().optional(),
       module: z.string().optional(),
@@ -245,52 +280,19 @@ export async function readMarketingGeneration(
       error: z.string().optional(),
     })
     .parse(response.data);
-  const resolvedResult = { ...task.result };
-  let mediaExpiresAt: string | undefined;
-  let mediaVariant: string | undefined;
-  if (task.status === "succeeded") {
-    // Stored task URLs are public derivatives. Use the same entitlement resolver
-    // as the website; never guess a private path or silently deliver a watermark.
-    const resolved = new Map<
-      string,
-      Awaited<ReturnType<SoldyAPIClient["getGenerationDisplay"]>>
-    >();
-    async function resolveSource(source: unknown) {
-      if (typeof source !== "string" || !URL.canParse(source)) return source;
-      const url = new URL(source);
-      if (url.username || url.password || !mediaOrigins.includes(url.origin))
-        return source;
-      const parts = decodeURIComponent(url.pathname).split("/").filter(Boolean);
-      const pathParts =
-        url.hostname === "storage.googleapis.com" ? parts.slice(1) : parts;
-      if (pathParts.length !== 5 || pathParts[3] !== "generation-watermarked")
-        return source;
-      const objectPath = pathParts.join("/");
-      const display =
-        resolved.get(objectPath) ??
-        (await client.getGenerationDisplay(task_id, objectPath));
-      resolved.set(objectPath, display);
-      if (
-        display.expires_at &&
-        (!mediaExpiresAt ||
-          Date.parse(display.expires_at) < Date.parse(mediaExpiresAt))
-      ) {
-        mediaExpiresAt = display.expires_at;
-      }
-      mediaVariant ??= display.variant;
-      return display.display_url;
-    }
-    for (const key of ["target_url", "video_url", "thumbnail_url"]) {
-      const source = resolvedResult[key];
-      if (Array.isArray(source)) {
-        const urls = [];
-        for (const item of source) urls.push(await resolveSource(item));
-        resolvedResult[key] = urls;
-      } else if (typeof source === "string") {
-        resolvedResult[key] = await resolveSource(source);
-      }
-    }
-  }
+  const snapshot = client.authorizedWorkspaceId ? undefined : request;
+  const references = referenceImages(
+    snapshot?.image_url?.map((image) => image.thumbnail_url || image.url) ?? [],
+  );
+  const { results: resolvedResult, ...display } =
+    task.status === "succeeded" && task.result
+      ? await resolveGenerationDisplay(
+          client,
+          task_id,
+          "marketing",
+          task.result,
+        )
+      : { results: {} };
   const value = generationResult(
     "video",
     {
@@ -307,9 +309,11 @@ export async function readMarketingGeneration(
     ...value,
     structuredContent: {
       ...task,
+      marketing_template_id: snapshot?.marketing_template_id,
+      hook_name: client.authorizedWorkspaceId ? undefined : hook?.name,
+      ...(references.length && { references }),
       result: resolvedResult,
-      media_expires_at: mediaExpiresAt,
-      media_variant: mediaVariant,
+      ...display,
       ...value.structuredContent,
       status_tool: "open_marketing_result",
       task_id,

@@ -65,7 +65,7 @@ export function registerMarketingStudio(
     {
       title: "Marketing Studio · Product ad",
       description:
-        "Open the inline editable Marketing Studio materials card once the user has selected a published ad template or there is a clear recommended template. Reuse the actual assets and roles from conversation and explicit settings. Default to the selected template prompt with its material references rebound to the selected assets. Do not invent a shot plan. Pass shot_plan only for an existing edited draft or a prompt explicitly requested by the user. A missing presenter is an editable slot. Browsing, brainstorming only, and unclear goals stay at their current step. Opens a creation card without creating a render or charging credits.",
+        "Open the inline editable Marketing Studio materials card for an explicitly requested Marketing Studio workflow or a continuation of one. Reuse the actual assets and roles from conversation and explicit settings. Default to the selected template prompt with its material references rebound to the selected assets. Do not invent a shot plan. Pass shot_plan only for an existing edited draft or a prompt explicitly requested by the user. A missing presenter is an editable slot. Browsing, brainstorming only, and unclear goals stay at their current step. Opens a creation card without creating a render or charging credits.",
       inputSchema: {
         marketing_template_id: z.string().min(1).max(160),
         ...marketingInputs,

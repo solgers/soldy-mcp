@@ -1,6 +1,16 @@
 import type { SoldyAPIClient } from "../api/client.js";
 import { formatApiError } from "../api/errors.js";
-import { filterQuickModels, type QuickQuery } from "./quick-filter.js";
+import {
+  filterQuickModels,
+  type QuickQuery,
+  querySettings,
+} from "./quick-filter.js";
+import {
+  type ImageIntent,
+  modelDescription,
+  modelPurpose,
+  recommendQuickModel,
+} from "./quick-recommendations.js";
 
 export interface ModelParam {
   key: string;
@@ -30,6 +40,7 @@ export interface QuickModel<P = ModelParam[]> {
   label: string;
   provider: string;
   description?: string;
+  purpose?: string;
   badge?: string;
   config_version?: number;
   template_id?: string;
@@ -75,14 +86,18 @@ function settings(params: Params | undefined, provider: string) {
 export async function queryQuickModels(
   client: SoldyAPIClient,
   query: QuickQuery,
+  {
+    requireMask = false,
+    registry,
+  }: { requireMask?: boolean; registry?: QuickModel[] } = {},
 ) {
-  const entries = await quickModels(client, query.media_type);
+  const entries = registry ?? (await quickModels(client, query.media_type));
   const selected = query.model
     ? entries.filter((m) => m.id === query.model)
     : entries;
   if (query.model && !selected.length)
     throw new Error("Unknown Quick model. Omit model to list available IDs.");
-  return filterQuickModels(selected, query);
+  return filterQuickModels(selected, query, requireMask);
 }
 
 function describe(param: ModelParam, profileMode?: string) {
@@ -115,39 +130,89 @@ function describe(param: ModelParam, profileMode?: string) {
 }
 
 export function modelCatalog(
-  media: "video" | "image",
+  query: QuickQuery,
   { models: entries, exclusions }: ReturnType<typeof filterQuickModels>,
+  intent?: ImageIntent,
 ) {
+  const media = query.media_type;
+  const recommendation = recommendQuickModel(entries, query, intent);
+  const settings = querySettings(query);
+  const fixedCanvas = [
+    "ratio",
+    "resolution",
+    "image_size",
+    "aspect_ratio",
+  ].some((key) => settings.has(key));
+  // Translate the REST registry key only for the full MCP catalog.
+  function publicParams(params: ModelParam[]) {
+    if (media !== "image") return params;
+    return params.map((p) => {
+      const { num_images, ...when } = p.when ?? {};
+      return {
+        ...p,
+        ...(p.key === "num_images" && {
+          key: "count",
+          ...((p.min ?? 1) <= 1 &&
+            (!p.values?.length || p.values.includes("1")) && { default: 1 }),
+        }),
+        ...(num_images !== undefined && {
+          when: { ...when, count: num_images },
+        }),
+      };
+    });
+  }
+  if (media === "image" && exclusions)
+    exclusions = exclusions.map(({ id, reasons }) => ({
+      id,
+      reasons: reasons.map((reason) =>
+        reason.replaceAll("num_images", "count"),
+      ),
+    }));
   const models = entries.map((m) => {
+    const supports_image_mask =
+      m.supports_image_mask &&
+      !fixedCanvas &&
+      m.modes?.includes("image_to_image");
+    const description = modelDescription(m, intent);
+    const purpose = modelPurpose(m, intent, supports_image_mask);
     const profiles = m.input_profiles?.map(({ mode, when, params }) => ({
       mode,
       when,
-      params,
+      params: publicParams(params),
     }));
     return {
       id: m.id,
       label: m.label,
       provider: m.provider,
       modes: m.modes ?? [],
-      description: m.description,
+      description,
+      ...(purpose && !description.includes(purpose) && { purpose }),
       badge: m.badge,
       config_version: m.config_version,
       template_id: m.template_id,
       premium: m.premium,
-      supports_image_mask: m.supports_image_mask,
+      supports_image_mask,
       per_output_request: m.per_output_request,
       // Flattened group params can merge incompatible with/without-media variants.
       ...(profiles?.length
         ? { input_profiles: profiles }
-        : { params: m.params ?? [] }),
+        : { params: publicParams(m.params ?? []) }),
     };
   });
+  const preferred = models.findIndex(
+    (m) => m.id === recommendation.default_model_id,
+  );
+  if (preferred > 0) models.unshift(...models.splice(preferred, 1));
   const lines = [
     media === "video"
       ? "Quick video. Pass requested output seconds as top-level duration in create_video. Defaults apply only when unspecified. Match the requested length to a range or discrete choice for the selected mode and reference inputs. Never shorten silently. File duration limits apply to inputs only. Omit duration where it is not listed."
-      : "Quick image. Use the selected model and mode in create_image.",
+      : "Quick image. Pass count at the top level of get_quote and create_image. Use only quantities supported by the selected mode.",
     "Use id as model. Put files in input_assets, named tool fields at the top level and other settings in parameters. Values in brackets are discrete. Only use a parameter when its mode and conditions match. Account limits may further restrict these model capabilities.",
   ];
+  if (recommendation.recommended_model_id)
+    lines.push(
+      `Recommended: ${recommendation.recommended_model_id}. ${recommendation.recommendation_reason}`,
+    );
   if (exclusions)
     lines.push(
       `${models.length} matching ${media} models. These are catalog checks only. Verify individual files and account limits before generation.`,
@@ -161,7 +226,8 @@ export function modelCatalog(
       lines.push(`Config version ${model.config_version}`);
     if (model.badge) lines.push(`Badge: ${model.badge}`);
     if (model.premium) lines.push("Premium model.");
-    if (model.description) lines.push(model.description);
+    lines.push(model.description);
+    if (model.purpose) lines.push(`Purpose: ${model.purpose}`);
     if (model.supports_image_mask) lines.push("Supports image mask.");
     if (model.per_output_request) lines.push("One request per output.");
     if ("input_profiles" in model) {
@@ -184,6 +250,7 @@ export function modelCatalog(
     content,
     structuredContent: {
       media_type: media,
+      ...recommendation,
       models,
       ...(exclusions && { exclusions }),
     },

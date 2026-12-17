@@ -4,9 +4,17 @@ import { DIRECTORY_INSTRUCTIONS, SERVER_INSTRUCTIONS } from "./instructions.js";
 import { registerAvatarTools } from "./tools/assets/avatar.js";
 import { registerStudioMaterials } from "./tools/assets/materials.js";
 import { registerProductTools } from "./tools/assets/product.js";
+import { registerShowMaterials } from "./tools/assets/show-materials.js";
 import { registerMaterialUpload } from "./tools/assets/upload.js";
+import { registerAudioGeneration } from "./tools/audio/generation.js";
+import { registerAudioVoices } from "./tools/audio/queries.js";
+import { registerAudioUpload } from "./tools/audio/upload.js";
+import { registerBatchResults } from "./tools/batch-results.js";
 import { registerDirectoryTools } from "./tools/directory.js";
 import { registerMarketingTools } from "./tools/marketing/register.js";
+import { registerMediaBatches } from "./tools/media-batch.js";
+import { registerMediaQueries } from "./tools/media-queries.js";
+import { registerMediaQuote } from "./tools/media-quote.js";
 import { registerGenerationTools } from "./tools/quick.js";
 import { registerRecastGallery } from "./tools/recast/gallery.js";
 import { registerRecastGeneration } from "./tools/recast/generation.js";
@@ -20,7 +28,7 @@ export function createServer(
   getApiKey: () => Promise<string>,
   webUrl = DEFAULT_WEB_URL,
   onUnauthorized?: () => Promise<void>,
-  authOptions: ClientAuthOptions & { readOnly?: boolean } = {},
+  authOptions: ClientAuthOptions = {},
   requireQuickImageRequestId = false,
 ): { server: McpServer } {
   const server = new McpServer(
@@ -63,12 +71,25 @@ export function createServer(
   registerSkillTool(server);
   registerStudioStatus(server, client, webUrl);
   registerStudioMaterials(server, client);
+  registerShowMaterials(server, client, webUrl);
   registerMaterialUpload(server, client);
+  registerMediaQueries(server, client);
+  registerBatchResults(server, client, webUrl);
+  registerMediaQuote(server, client);
+  const submitCopies = registerMediaBatches(
+    server,
+    client,
+    requireQuickImageRequestId,
+  );
+  registerAudioVoices(server, client, webUrl);
+  registerAudioUpload(server, client);
+  registerAudioGeneration(server, client, submitCopies);
   registerGenerationTools(
     server,
     client,
     Boolean(authOptions.authorizedWorkspace),
     webUrl,
+    submitCopies,
     requireQuickImageRequestId,
   );
   registerMarketingTools(server, client, webUrl);

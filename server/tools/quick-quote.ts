@@ -6,13 +6,15 @@ import {
   profileSettings,
   querySettings,
   quickQuery,
+  slotMax,
 } from "./quick-filter.js";
-import { queryQuickModels } from "./quick-models.js";
+import { type QuickModel, queryQuickModels } from "./quick-models.js";
 
 const url = z.url({ protocol: /^https?$/ });
 const asset = z.union([
   url,
-  z.object({ url, product_urls: z.array(url).max(30).optional() }),
+  // Keep workspace receipts and reference identities for batch approval and submission.
+  z.looseObject({ url, product_urls: z.array(url).max(30).optional() }),
 ]);
 export const quoteQuery = quickQuery
   .omit({ inputs: true, files: true })
@@ -42,10 +44,30 @@ const offerSchema = z.object({
   next_change_at: z.string().optional(),
 });
 
+// Match expandQuickGenerationProductInput in the API. Reserve one primary
+// per selected card before filling spare slots with distinct product views.
+function imageEstimateURLs(cards: z.infer<typeof asset>[]) {
+  const urls = new Set(
+    cards.map((card) => (typeof card === "string" ? card : card.url)),
+  );
+  for (const card of cards) {
+    if (typeof card === "string" || !card.product_urls) continue;
+    if (new Set([card.url, ...card.product_urls]).size > 30)
+      throw new Error("A product supports at most 30 selected views.");
+    for (const view of card.product_urls) urls.add(view);
+  }
+  return [...urls];
+}
+
 export async function quoteQuick(
   client: SoldyAPIClient,
   query: z.infer<typeof quoteQuery>,
+  execution?: {
+    prompt?: string;
+    batch?: { workspace: string; available: number; registry: QuickModel[] };
+  },
 ) {
+  const batch = execution?.batch;
   const {
     media_type: media,
     model,
@@ -69,12 +91,15 @@ export async function quoteQuick(
     if (!kind) throw new Error(`Unknown input slot: ${key}`);
     if (kind === "video" && !video_seconds[key])
       throw new Error(`Supply verified video_seconds for ${key}`);
-    if (key !== "image_mask_url") inputs[kind] += items.length;
-    assets[key] = items.flatMap((item) =>
-      typeof item === "string"
-        ? [item]
-        : [...new Set([item.url, ...(item.product_urls ?? [])])],
-    );
+    // Image generation fills spare slots with extra product views after
+    // reserving the primaries. Video reference slots count expanded views.
+    const videoRefs = media === "video" && key === "image_url";
+    assets[key] =
+      (media === "image" && key === "image_urls") || videoRefs
+        ? imageEstimateURLs(items)
+        : items.map((item) => (typeof item === "string" ? item : item.url));
+    if (key !== "image_mask_url")
+      inputs[kind] += videoRefs ? assets[key].length : items.length;
   }
   if (
     Object.keys(video_seconds).some(
@@ -82,20 +107,46 @@ export async function quoteQuick(
     )
   )
     throw new Error("Each video duration must match a supplied video slot.");
-  const result = await queryQuickModels(client, {
-    media_type: media,
-    model,
-    mode,
-    inputs,
-    ...settings,
-  });
+  const result = await queryQuickModels(
+    client,
+    {
+      media_type: media,
+      model,
+      mode,
+      inputs,
+      ...settings,
+    },
+    { registry: batch?.registry },
+  );
   const entry = result.models[0];
   if (!entry)
     throw new Error(
-      result.exclusions?.[0]?.reasons.join(", ") ||
+      result.exclusions?.[0]?.reasons
+        .join(", ")
+        .replaceAll("num_images", "count") ||
         "No compatible Quick configuration.",
     );
   const params = entry.input_profiles?.[0]?.params ?? entry.params ?? [];
+  // Discovery matches aggregate counts by media type. Concrete requests must
+  // also fill each active slot (e.g. one first frame and one last frame).
+  if (batch || (media === "video" && Object.keys(assets).length > 0)) {
+    for (const slot of params) {
+      if (slot.type !== "file") continue;
+      const value = input_assets[slot.key];
+      const count = Array.isArray(value) ? value.length : value ? 1 : 0;
+      const min = Math.max(slot.min_count ?? 0, slot.required ? 1 : 0);
+      if (count < min || count > slotMax(slot, entry.provider, mode))
+        throw new Error(`Invalid reference count for ${slot.key}.`);
+    }
+  }
+  // Single estimates can be price inquiries. An executable batch must be
+  // complete before its first paid request leaves the MCP server.
+  if (
+    execution &&
+    !execution.prompt?.trim() &&
+    params.some((param) => param.key === "prompt" && param.required)
+  )
+    throw new Error("A prompt is required for this model and mode.");
   for (const key of Object.keys(assets)) {
     if (
       key === "image_mask_url" &&
@@ -103,8 +154,13 @@ export async function quoteQuick(
       mode === "image_to_image"
     )
       continue;
-    if (!params.some((p) => p.key === key && p.type === "file"))
-      throw new Error(`Unsupported slot: ${key}`);
+    const slot = params.find((p) => p.key === key && p.type === "file");
+    if (!slot) throw new Error(`Unsupported slot: ${key}`);
+    if (media === "image" && key === "image_urls" && assets.image_urls) {
+      if (!slot.max_count || slot.max_count < 1)
+        throw new Error("Image reference limit is unavailable.");
+      assets.image_urls = assets.image_urls.slice(0, slot.max_count);
+    }
   }
   const controls = querySettings(query);
   const selected = profileSettings(params, mode, controls, media === "image");
@@ -124,6 +180,8 @@ export async function quoteQuick(
   const hasMedia = Object.keys(assets).length > 0;
   const duration = Number(values.get("duration") ?? 0);
   const count = Number(values.get("num_images") ?? 1);
+  if (batch && count !== 1)
+    throw new Error("Each batch item must produce one output.");
   const spec = { model, mode, parameters };
   const [price, offer, available, workspace] = await Promise.all([
     client.post<number>(
@@ -144,8 +202,8 @@ export async function quoteQuick(
             num_images: String(count),
           }),
     }),
-    client.availableCredits(),
-    client.getDefaultWorkspaceId(),
+    batch?.available ?? client.availableCredits(),
+    batch?.workspace ?? client.getDefaultWorkspaceId(),
   ]);
   if (price.code !== 0) throw new Error(formatApiError(price));
   if (offer.code !== 0) throw new Error(formatApiError(offer));
@@ -153,12 +211,15 @@ export async function quoteQuick(
   const benefit = offerSchema.parse(offer.data);
   const max = benefit.max_duration_seconds;
   const withinLimit = !max || (duration > 0 && duration <= max);
-  const free =
-    !!benefit.campaign &&
+  const billing: { offer_campaign: string } | { use_credits: true } =
+    benefit.campaign &&
     !benefit.blocked &&
     withinLimit &&
     (benefit.mode === "free_generation" ||
-      (benefit.remaining ?? 0) >= (media === "image" ? count : 1));
+      (benefit.remaining ?? 0) >= (media === "image" ? count : 1))
+      ? { offer_campaign: benefit.campaign }
+      : { use_credits: true };
+  const free = "offer_campaign" in billing;
   const quote = {
     can_afford: free || available >= credits,
     workspace_id: workspace,
@@ -171,9 +232,7 @@ export async function quoteQuick(
     free_available: free,
     offer: benefit,
     within_free_duration: withinLimit,
-    billing: free
-      ? { offer_campaign: benefit.campaign }
-      : { use_credits: true },
+    billing,
     submitted: false,
   };
   const content: { type: "text"; text: string }[] = [

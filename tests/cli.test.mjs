@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -137,5 +137,17 @@ test("CLI verifies access and requires approval of a fresh quote", async (t) => 
   assert.equal(submissions[1].quick_generation_context.use_credits, undefined);
   assert.equal(submissions.length, 2);
   env.SOLDY_API_KEY = "rejected-fixture";
+  const folder = join(home, ".soldy");
+  await mkdir(folder, { recursive: true });
+  const file = join(folder, "credentials.json");
+  const stored = { [env.SOLDY_API_URL]: { api_key: "expired-fixture" } };
+  await writeFile(file, JSON.stringify(stored));
   await assert.rejects(run("auth", "status"), /Check SOLDY_API_KEY/);
+  assert.deepEqual(JSON.parse(await readFile(file, "utf8")), stored);
+  delete env.SOLDY_API_KEY;
+  await assert.rejects(
+    run("auth", "status"),
+    /session has expired.*soldy auth login/,
+  );
+  await assert.rejects(run("auth", "status"), /Not signed in/);
 });

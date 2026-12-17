@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 import { z } from "zod";
-import { SoldyAPIClient } from "./dist/api/client.js";
+import { SoldyAPIClient, SoldyAuthorizationError } from "./dist/api/client.js";
 import { formatApiError } from "./dist/api/errors.js";
 import {
   clearStoredApiKey,
@@ -51,10 +51,8 @@ async function connect(login = false) {
     apiUrl,
     async () => key,
     async () => {
-      if (envKey) throw new Error("Check SOLDY_API_KEY. The API rejected it.");
-      if ((await loadStoredApiKey(apiUrl)) === key)
+      if (!envKey && (await loadStoredApiKey(apiUrl)) === key)
         await clearStoredApiKey(apiUrl);
-      throw new Error("Your session has expired. Run soldy auth login.");
     },
   );
 }
@@ -220,8 +218,16 @@ try {
       typeof result === "string" ? result : JSON.stringify(result, null, 2),
     );
 } catch (error) {
-  console.error(
-    error instanceof Error ? error.message : "Soldy command failed.",
-  );
+  if (error instanceof SoldyAuthorizationError && error.status === 401) {
+    console.error(
+      envKey
+        ? "Check SOLDY_API_KEY. The API rejected it."
+        : "Your session has expired. Run soldy auth login.",
+    );
+  } else {
+    console.error(
+      error instanceof Error ? error.message : "Soldy command failed.",
+    );
+  }
   process.exitCode = 1;
 }

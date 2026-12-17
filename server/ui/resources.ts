@@ -18,6 +18,12 @@ export const appAndModel = {
   "openai/widgetAccessible": true,
 };
 
+export const creationResultTemplate = {
+  ...appAndModel,
+  ui: { ...appAndModel.ui, resourceUri: "ui://soldy/batch-results.html" },
+  "openai/outputTemplate": "ui://soldy/batch-results.html",
+};
+
 export function readView(path: string): string {
   return readFileSync(
     new URL(`../../web/src/${path}`, import.meta.url),

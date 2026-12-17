@@ -258,16 +258,6 @@ body {
   font-size: 12px;
   color: var(--muted);
 }
-.hook-control::after {
-  content: "";
-  width: 5px;
-  height: 5px;
-  margin: -3px 1px 0 2px;
-  border: solid currentColor;
-  border-width: 0 1.4px 1.4px 0;
-  transform: rotate(45deg);
-  pointer-events: none;
-}
 .model-label {
   font-size: 11px;
   color: var(--muted);
@@ -704,11 +694,6 @@ summary:focus-visible {
   }
 }
 
-.preset-intro {
-  color: var(--muted);
-  margin: 0 0 16px;
-  font-size: 13px;
-}
 .creative-materials .material-tile {
   width: 112px;
   height: auto;
@@ -742,155 +727,17 @@ summary:focus-visible {
   margin: 0;
   flex: none;
 }
-.preset-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-}
-.preset-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.preset-media {
-  position: relative;
-  flex-shrink: 0;
-  aspect-ratio: 9 / 14;
-  overflow: hidden;
-  border-radius: 12px;
-  background: var(--surface);
-}
-.preset-media img,
-.preset-media video {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  position: absolute;
-  inset: 0;
-}
-.preset-media img {
-  opacity: 0;
-  transition: opacity 0.18s;
-}
-.preset-media img.loaded {
-  opacity: 1;
-}
-.preset-media .preset-play {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  border: 0;
-  border-radius: 12px;
-  background: linear-gradient(transparent 55%, #0008);
-  color: white;
-  display: flex;
-  align-items: end;
-  padding: 12px;
-  cursor: pointer;
-  text-shadow: 0 1px 4px #000;
-}
-.preset-name {
-  font-size: 13px;
-  margin: 0;
-  display: block;
-  width: 100%;
-  text-align: left;
-  font-weight: 600;
-  background: none;
-  border: 0;
-  padding: 10px 0 4px;
-  cursor: pointer;
-}
-.preset-description {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-  margin: 0 0 8px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-.preset-facts {
-  color: var(--muted);
-  font-size: 11px;
-  margin: 0 0 10px;
-}
-.preset-select {
-  margin-top: auto;
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  padding: 9px;
-  cursor: pointer;
-}
-.preset-select:hover,
-.preset-footer button:hover,
-.change-preset:hover {
-  background: var(--line);
-}
-.preset-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 20px;
-  font-size: 12px;
-}
-.preset-pages {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.preset-footer button,
-.change-preset {
-  border: 1px solid var(--line);
-  background: var(--bg);
-  border-radius: 8px;
-  padding: 7px 10px;
-  cursor: pointer;
-  font-size: 12px;
-}
-.preset-footer a {
-  color: var(--muted);
-  cursor: pointer;
-}
-.preset-card button:focus-visible,
-.preset-footer button:focus-visible {
-  outline: 2px solid #275feb;
-  outline-offset: 3px;
-}
-.preset-card button:disabled,
-.preset-footer button:disabled {
-  cursor: default;
-  opacity: 0.5;
-}
-.preset-media-error {
-  padding: 16px;
-  font-size: 12px;
-  color: var(--muted);
-}
 .change-preset {
   margin-left: 2px;
   border: 0;
   background: var(--surface);
   border-radius: 999px;
   padding: 0 10px;
+  cursor: pointer;
+  font-size: 12px;
 }
-@media (max-width: 520px) {
-  .preset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-  .preset-footer {
-    flex-wrap: wrap;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .preset-media img {
-    transition: none;
-  }
+.change-preset:hover {
+  background: var(--line);
 }
 
 .setting-trigger {
@@ -1074,23 +921,6 @@ summary:focus-visible {
 }
 .template-tile video.playing {
   opacity: 1;
-}
-.template-caption {
-  position: absolute;
-  inset: auto 0 0;
-  display: grid;
-  gap: 2px;
-  padding: 24px 10px 9px;
-  background: linear-gradient(transparent, rgba(9, 14, 26, 0.86));
-}
-.template-caption strong {
-  font-size: 13px;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.template-caption small {
-  font-size: 10px;
-  opacity: 0.85;
 }
 .template-feedback {
   margin: 0;

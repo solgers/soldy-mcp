@@ -4,8 +4,8 @@
 
 1. In Paperclip, choose [Connect your own MCP server](https://docs.paperclip.ing/connectors/custom-mcp-servers/). Enter `https://mcp.soldy.ai/mcp` and select **Check link**.
 2. Limit access to the intended agents. Sign in with Soldy and approve one workspace. Paperclip registers its OAuth client automatically. Reconnect to choose a different workspace.
-3. Before enabling agents, set writes and destructive actions to **Ask first** or **Off**. Check the four paid actions `create_image`, `create_video`, `create_marketing_video`, `create_recast_video` and the deletion action `delete_quick_task` individually. Generic connections may classify actions differently. Leave card-only actions off in text clients.
-4. Test `get_workspaces`. Verify the workspace, then list templates with `get_marketing_templates`. Neither call starts a job. Approve uploads and generation separately after checking the media, plan and credit estimate.
+3. Before enabling agents, set writes and destructive actions to **Ask first** or **Off**. Review `create_image`, `create_video`, `create_audio`, `create_image_batch`, `create_video_batch`, `create_audio_batch`, `create_marketing_video`, `create_recast_video`, `retry_quick_task`, `finalize_quick_draft` and `delete_quick_task` individually. Generic connections may classify actions differently. Leave card-only actions off in text clients.
+4. Test `get_workspaces`. Verify the workspace, then list templates with `get_marketing_templates`. For images, video or audio, pass `media_type` to `get_models`, `get_quote` and `get_tasks`. Batch quotes and task reads do not start jobs. Approve uploads and generation separately after checking the media, plan and credit estimate. For a batch, check all requests and the total. Repeating the batch can incur new charges.
 
 Agent prompts, tool arguments and supplied media go to Soldy. Workspace access includes existing assets and task results. To remove agent access, disconnect the connection in Paperclip and verify that the agent cannot use it again.
 

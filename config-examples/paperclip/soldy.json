@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "slug": "soldy",
   "name": "Soldy",
-  "description": "Browse product ad templates, estimate generation costs, and create images or videos in your Soldy workspace.",
+  "description": "Browse product ad templates, estimate generation costs, and generate images, videos and speech with Soldy.",
   "categories": ["content"],
   "featured": false,
   "branding": { "logoUrl": "/brands/apps/soldy.png" },
@@ -24,7 +24,7 @@
       },
       "guidanceMd": "Sign in to Soldy and approve the workspace your agents should use. Limit access to the intended agents and verify the workspace with get_workspaces. Reconnect to change workspaces.",
       "warnings": [
-        "This connection can upload media, save products and avatars, spend workspace credits on generation and delete completed Quick tasks. Set write and destructive actions to Ask first before granting agent access."
+        "This connection can upload media, save products and avatars, access your Audio Studio voices and tasks, spend workspace credits on single and batch generation and voice cloning and delete completed Quick tasks. Set write and destructive actions to Ask first before granting agent access."
       ],
       "consoleLinks": { "docs": "https://soldy.ai/mcp" },
       "riskTier": "S4",
@@ -36,36 +36,41 @@
     }
   ],
   "reviewedTools": {
-    "reviewedAt": "2026-12-14",
+    "reviewedAt": "2026-12-16",
     "sourceUrl": "https://github.com/solgers/soldy-mcp/tree/main/server/tools",
     "read": [
+      "get_audio_voices",
       "get_avatars",
       "get_hook_presets",
       "get_marketing_quote",
       "get_marketing_templates",
-      "get_quick_models",
-      "get_quick_tasks",
+      "get_models",
+      "get_quote",
       "get_recast_quote",
       "get_recast_reference",
       "get_recast_showcase_page",
       "get_recast_templates",
       "get_studio_generation_status",
       "get_studio_materials",
+      "get_tasks",
       "get_workspaces",
       "load_skill",
-      "open_hook_presets",
-      "open_marketing_presets",
+      "parse_product_url",
+      "show_batch_results",
       "open_marketing_result",
       "open_marketing_studio",
-      "open_quick_result",
-      "open_recast_result",
-      "open_recast_showcases",
-      "open_recast_studio",
-      "parse_product_url"
+      "open_marketing_presets",
+      "open_hook_presets",
+      "show_materials",
+      "show_quick_result",
+      "show_recast_result",
+      "show_recast_showcases",
+      "show_recast_studio"
     ],
     "write": [
       "create_avatar",
       "create_product",
+      "upload_audio",
       "upload_complete",
       "upload_material",
       "upload_recast_video",
@@ -73,11 +78,17 @@
       "upload_ticket"
     ],
     "destructive": [
+      "create_audio",
+      "create_audio_batch",
       "create_image",
+      "create_image_batch",
       "create_marketing_video",
       "create_recast_video",
       "create_video",
-      "delete_quick_task"
+      "create_video_batch",
+      "delete_quick_task",
+      "finalize_quick_draft",
+      "retry_quick_task"
     ],
     "unlisted": "write",
     "quarantineNewEntries": true
@@ -85,6 +96,6 @@
   "agentInstructions": {
     "id": "soldy-default-v1",
     "version": 1,
-    "text": "Use Soldy for requested product ads, reference video remakes and image or video generation. Start with load_skill and verify the approved workspace with get_workspaces. Use text tools if the client cannot render Studio cards. Show the plan and credit estimate and wait for explicit approval of this configuration before paid generation. Check existing task status before retrying. Ask before uploading files or deleting tasks."
+    "text": "Use Soldy for requested product ads, reference video remakes, image or video generation, speech, voice change and authorized voice cloning. Start with load_skill and verify the approved workspace with get_workspaces. Use text tools if the client cannot render Studio cards. Show the plan and credit estimate and wait for explicit approval of this configuration before paid generation. For a batch, show each item and the total for approval. Repeating a submission can spend credits again. Check existing task status before retrying. Ask before uploading files or deleting tasks."
   }
 }

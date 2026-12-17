@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voices</title>
+  <style>{{styles}}</style>
+</head>
+<body>
+  <main aria-labelledby="title">
+    <header><h1 id="title">Voices</h1><span id="count"></span></header>
+    <div id="voices" role="group" aria-label="Available voices"></div>
+    <footer>
+      <span id="shown" role="status">Loading voices…</span>
+      <button id="more" type="button" hidden>Load more</button>
+    </footer>
+    <p id="feedback" role="status"></p>
+  </main>
+  <script>
+    {{bridge}}
+    const previewOrigins = {{mediaOrigins}};
+    {{script}}
+  </script>
+</body>
+</html>

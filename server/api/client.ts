@@ -6,7 +6,18 @@ import { formatApiError } from "./errors.js";
 export interface ClientAuthOptions {
   authorizedWorkspace?: { id: string; name: string };
   bearer?: boolean;
+  readOnly?: boolean;
   requireWorkspaceSelection?: boolean;
+}
+
+function usesModelCatalog(path: string): boolean {
+  return (
+    path === "/public/project/quick-offer" ||
+    /^\/public\/(image|video)\/(models|estimate)$/.test(path) ||
+    /^\/public\/project\/(image|video)\/(generate|retry|finalize-draft)$/.test(
+      path,
+    )
+  );
 }
 
 const workspaceListSchema = z.array(
@@ -26,10 +37,15 @@ export class SoldyHttpError extends Error {
     method: string,
     path: string,
     readonly status: number,
+    message = `API ${method} ${path}: HTTP ${status}`,
   ) {
-    super(`API ${method} ${path}: HTTP ${status}`);
+    super(message);
   }
 }
+
+// Only credential failures and missing audio consent invalidate the rest of
+// a batch. A 403 on an individual asset does not invalidate other entries.
+export class SoldyAuthorizationError extends SoldyHttpError {}
 
 export interface ApiResponse<T = unknown> {
   code: number;
@@ -234,15 +250,68 @@ export class SoldyAPIClient {
     };
   }
 
-  private async handleUnauthorized(): Promise<never> {
-    await this.onUnauthorized?.();
-    if (this.authOptions.bearer)
-      throw new Error(
-        "Soldy authorization expired or was revoked. Reconnect through OAuth.",
-      );
-    throw new Error(
-      "Soldy API rejected the credentials (HTTP 401). Restart your MCP client to log in through the browser again, or set SOLDY_API_KEY.",
+  // A single approval must never fan out under different credentials, even
+  // when another tool call refreshes the browser login between groups.
+  async forBatch(): Promise<SoldyAPIClient> {
+    const key = await this.getApiKey();
+    let invalidation: Promise<void> | undefined;
+    const batch = new SoldyAPIClient(
+      this.baseUrl,
+      async () => key,
+      () => {
+        invalidation ??= this.invalidateCredentials();
+        return invalidation;
+      },
+      this.authOptions,
     );
+    batch.cachedWorkspaceId = this.cachedWorkspaceId;
+    return batch;
+  }
+
+  private async invalidateCredentials() {
+    this.cachedWorkspaceId = null;
+    this.projectsCache = null;
+    this.brandsCache = null;
+    await this.onUnauthorized?.();
+  }
+
+  private async httpFailure(
+    method: string,
+    path: string,
+    res: Response,
+  ): Promise<never> {
+    if (res.status === 401) {
+      const rejected = new SoldyAuthorizationError(
+        method,
+        path,
+        401,
+        this.authOptions.bearer
+          ? "Soldy authorization expired or was revoked. Reconnect through OAuth."
+          : "Soldy API rejected the credentials (HTTP 401). Restart your MCP client to log in through the browser again, or set SOLDY_API_KEY.",
+      );
+      try {
+        await this.invalidateCredentials();
+      } catch (cause) {
+        rejected.cause = cause;
+      }
+      throw rejected;
+    }
+    if (res.status === 403 && path.startsWith("/public/audio/")) {
+      const body: unknown = await res.json().catch(() => null);
+      if (
+        body &&
+        typeof body === "object" &&
+        "error" in body &&
+        body.error === "audio_consent_required"
+      )
+        throw new SoldyAuthorizationError(
+          method,
+          path,
+          403,
+          "Reconnect to Soldy and approve audio access.",
+        );
+    }
+    throw new SoldyHttpError(method, path, res.status);
   }
 
   private async request<T>(
@@ -280,22 +349,23 @@ export class SoldyAPIClient {
       url += `?${qs}`;
     }
 
+    // OAuth grants already identify the catalog. Only stdio opts in by header.
+    const selectMCPCatalog =
+      !this.authOptions.bearer &&
+      !this.authOptions.readOnly &&
+      usesModelCatalog(path);
     const res = await fetch(url, {
       method,
       signal: opts?.signal,
       headers: {
         ...(await this.headers()),
+        ...(selectMCPCatalog && { "X-Soldy-Model-Surface": "mcp" }),
         ...(opts?.idempotencyKey && { "Idempotency-Key": opts.idempotencyKey }),
       },
       body: body ? JSON.stringify(body) : undefined,
     });
 
-    if (res.status === 401) {
-      await this.handleUnauthorized();
-    }
-    if (!res.ok) {
-      throw new SoldyHttpError(method, path, res.status);
-    }
+    if (!res.ok) return this.httpFailure(method, path, res);
 
     return readApiResponse<T>(res);
   }
@@ -303,8 +373,9 @@ export class SoldyAPIClient {
   async get<T>(
     path: string,
     params?: Record<string, string>,
+    signal?: AbortSignal,
   ): Promise<ApiResponse<T>> {
-    return this.request<T>("GET", path, { params });
+    return this.request<T>("GET", path, { params, signal });
   }
 
   /** The display endpoint returns raw JSON rather than the usual API envelope. */
@@ -318,8 +389,7 @@ export class SoldyAPIClient {
       headers: await this.headers(),
       signal: AbortSignal.timeout(20_000),
     });
-    if (response.status === 401) await this.handleUnauthorized();
-    if (!response.ok) throw new SoldyHttpError("GET", path, response.status);
+    if (!response.ok) return this.httpFailure("GET", path, response);
     return z
       .object({
         display_url: z.string().url(),
@@ -504,12 +574,7 @@ export class SoldyAPIClient {
       body: form,
     });
 
-    if (res.status === 401) {
-      await this.handleUnauthorized();
-    }
-    if (!res.ok) {
-      throw new Error(`Upload ${path}: HTTP ${res.status}`);
-    }
+    if (!res.ok) return this.httpFailure("POST", path, res);
 
     return readApiResponse<T>(res);
   }

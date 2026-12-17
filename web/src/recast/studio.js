@@ -355,7 +355,7 @@ function createRecastEditor(
         }),
         quoteArgs: (configuration) => configuration,
         submit: "create_recast_video",
-        status: "open_recast_result",
+        status: "show_recast_result",
       },
     });
     controller.refresh();

@@ -10,6 +10,14 @@ const SoldyDownload = (() => {
     "video/mp4": "mp4",
     "video/webm": "webm",
     "video/quicktime": "mov",
+    "audio/mpeg": "mp3",
+    "audio/mp3": "mp3",
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
+    "audio/ogg": "ogg",
+    "audio/mp4": "m4a",
+    "audio/webm": "webm",
+    "audio/flac": "flac",
   };
 
   function base64(file) {
@@ -21,7 +29,7 @@ const SoldyDownload = (() => {
     });
   }
 
-  function control(value, kind, index, taskId, host, renewal) {
+  function control(value, kind, index, taskId, host, renewal, compact = false) {
     if (typeof value !== "string" || !URL.canParse(value)) return;
     let url = new URL(value);
     let expiresAt = renewal?.expiresAt;
@@ -32,7 +40,9 @@ const SoldyDownload = (() => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "result-download-button";
-    const label = kind === "video" ? "Download video" : "Download image";
+    const action = kind === "audio" ? "Download audio" : kind === "video" ? "Download video" : "Download image";
+    const label = compact ? "Download" : action;
+    button.setAttribute("aria-label", action);
     button.textContent = label;
     const status = document.createElement("span");
     status.setAttribute("role", "status");
@@ -50,6 +60,7 @@ const SoldyDownload = (() => {
 
     button.addEventListener("click", async () => {
       button.disabled = true;
+      button.setAttribute("aria-busy", "true");
       button.textContent = "Downloading…";
       status.textContent = "";
       try {
@@ -81,7 +92,7 @@ const SoldyDownload = (() => {
         }
         const file = await response.blob();
         const extension = extensions[file.type];
-        const expectedKind = kind === "video" ? "video/" : "image/";
+        const expectedKind = kind === "audio" ? "audio/" : kind === "video" ? "video/" : "image/";
         if (!file.size || !extension || !file.type.startsWith(expectedKind)) {
           throw new Error("Unsupported download type");
         }
@@ -120,6 +131,7 @@ const SoldyDownload = (() => {
         status.textContent = "Download failed. Try again.";
       } finally {
         button.disabled = false;
+        button.setAttribute("aria-busy", "false");
         button.textContent = label;
       }
     });

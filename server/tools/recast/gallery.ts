@@ -60,7 +60,7 @@ export function registerRecastLookup(
       description:
         surface === "directory"
           ? "Find published Recast templates by exact name and return their IDs and preview links."
-          : "Look up an exact published showcase name across categories. For one match, use its template_id in open_recast_studio. For multiple matches, show previews and ask which one to use. For zero matches, ask for the correct name.",
+          : "Look up an exact published showcase name across categories. For one match, use its template_id in show_recast_studio. For multiple matches, show previews and ask which one to use. For zero matches, ask for the correct name.",
       inputSchema: {
         name: z.string().trim().min(1).max(255),
         page: z.number().int().positive().default(1),
@@ -133,7 +133,7 @@ export function registerRecastGallery(
     }),
   );
   server.registerTool(
-    "open_recast_showcases",
+    "show_recast_showcases",
     {
       title: "Soldy Recast Showcases",
       description: RECAST_SHOWCASE_DESCRIPTION,

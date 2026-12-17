@@ -68,7 +68,7 @@ function createMarketingPresets({ navigate, canCall, status, openLink, tool }) {
   }
   let catalog;
   const pages = new Map();
-  const browser = createTemplateBrowser({
+  const browser = createMarketingTemplateBrowser({
     section: byId("presets"),
     grid,
     tabs: [

@@ -117,9 +117,14 @@ function link(name: string) {
   return `[${relative(root, source.path)}:${source.line}](<${path}>)`;
 }
 function group(tool: Tool) {
+  if (["get_models", "get_quote", "get_tasks"].includes(tool.name))
+    return "Image, video and audio queries";
+  if (tool.name.endsWith("_batch") || tool.name === "show_batch_results")
+    return "Batch generation";
   const path = sources.get(tool.name)?.path ?? "";
   if (path.includes("/marketing/")) return "Marketing Studio and Hooks";
   if (path.includes("/recast/")) return "Recast Studio";
+  if (path.includes("/audio/")) return "Audio Studio";
   if (path.includes("/assets/")) return "Assets and avatars";
   if (path.endsWith("/quick.ts")) return "Quick Generator";
   return "Workspace and utilities";
@@ -128,12 +133,8 @@ const purposes: Record<string, string> = {
   load_skill: "Read the Studio entry guide or a workflow reference",
   get_marketing_templates:
     "List published ad templates, required assets and defaults",
-  open_marketing_presets:
-    "Browse ad templates and open the selected template in the editor",
-  open_marketing_studio:
-    "Open the ad editor with the selected assets and settings",
   get_marketing_quote:
-    "Validate the ad configuration and estimate its cost in credits",
+    "Estimate credits for an explicit Marketing Studio configuration",
   create_marketing_video: "Submit one ad with the approved settings",
   open_marketing_result: "Check an ad task, its cost and its result",
   get_studio_generation_status:
@@ -141,12 +142,10 @@ const purposes: Record<string, string> = {
   get_marketing_generations: "Browse ad generation history by page",
   get_hook_presets:
     "List openings and their compatibility with the selected ad template",
-  open_hook_presets:
-    "Browse openings and open a compatible ad draft with the selected Hook",
   get_recast_templates: "Find published Recast showcases by exact name",
-  open_recast_showcases:
+  show_recast_showcases:
     "Browse published Recast examples, three on the first page",
-  open_recast_studio: "Open Recast Studio with the selected original and edits",
+  show_recast_studio: "Open Recast Studio with the selected original and edits",
   upload_recast_video:
     "Import an original from a chat attachment, a local file or an HTTPS video URL",
   get_recast_reference:
@@ -155,9 +154,13 @@ const purposes: Record<string, string> = {
     "Estimate the cost of remaking an original with the selected replacements",
   create_recast_video:
     "Submit one Recast with the approved settings and billing option",
-  open_recast_result: "Check a Recast task, its cost and its result by task ID",
+  show_recast_result: "Check a Recast task, its cost and its result by task ID",
   get_studio_materials:
-    "Browse uploaded images or completed image generations by page",
+    "Look up workspace images and optional named references without opening a picker",
+  show_materials:
+    "Choose images from uploads, products, avatars or generations in one picker",
+  show_batch_results:
+    "Review up to 24 ordered image, video or audio tasks in one gallery",
   parse_product_url:
     "Extract product details and media from a product page without creating a library entry",
   create_product: "Create a reusable product in the library",
@@ -174,13 +177,22 @@ const purposes: Record<string, string> = {
   create_avatar: "Upload a local presenter image and create a user Avatar",
   get_workspaces: "List workspaces available in the authorized organization",
   select_workspace: "Select a workspace within the authorized organization",
+  get_models: "List models, settings and limits for one media type",
+  get_audio_voices: "Find preset previews or check your own cloned voices",
+  upload_audio: "Save a recording for voice change or cloning",
+  get_quote:
+    "Estimate credits for one configuration or up to six independent requests of one media type",
+  create_audio: "Submit approved speech, voice change or voice cloning",
+  create_audio_batch:
+    "Submit one to six approved speech or voice change requests",
+  create_image_batch:
+    "Submit one to six approved image requests, one image per request",
+  create_video_batch: "Submit one to six approved video requests",
+  get_tasks:
+    "Browse history, read a task, check up to eight task IDs or inspect Quick retry attempts",
   create_image: "Submit an image generation that may spend credits",
   create_video: "Submit a video generation that may spend credits",
-  get_quick_models: "List available models and parameters by media type",
-  open_quick_result: "Read a task status and show its result",
-  get_quick_tasks: "Browse tasks, read one task or include its retry attempts",
-  get_quick_quote:
-    "Estimate Quick credits and free benefits without submitting",
+  show_quick_result: "Preview one image, video, speech or voice change task",
   finalize_quick_draft: "Start a final video from a completed draft",
   retry_quick_task:
     "Retry an eligible terminal task, which may spend additional credits",
@@ -199,12 +211,17 @@ const lines = [
   "",
   "HTTP connections use OAuth. Only local stdio accepts local_path directly; compatible hosts may forward local attachments through file on remote connections. A workspace-bound connection requires reauthorization to switch workspaces.",
   "",
-  "Cards and agents share estimation, generation and status tools. Agents use `upload_material` for attachments, URLs and local stdio files. Studio cards retain their app-only `upload_studio_material` file transport. Each tool lists the connection modes that expose it.",
+  "Use `get_quote` with `requests` for a batch estimate. Before submission, show the workspace, item estimates and total to the user for approval. Each batch call can spend credits again. Keep the returned task IDs and check them with `get_tasks`.",
+  "",
+  "Cards and agents share estimation, generation and status tools. Use `upload_audio` for Audio Studio recordings and `upload_material` for other attachments, URLs and local stdio files. Studio cards retain their app-only `upload_studio_material` file transport. Each tool lists the connection modes that expose it.",
 ];
 for (const category of [
   "Marketing Studio and Hooks",
   "Recast Studio",
+  "Image, video and audio queries",
+  "Batch generation",
   "Quick Generator",
+  "Audio Studio",
   "Assets and avatars",
   "Workspace and utilities",
 ]) {
@@ -253,24 +270,29 @@ lines.push(
   "",
   "## Retired tools and replacements",
   "",
+  "These replacements apply to full connections. Use `media_type` with `image`, `video` or `audio`. The separate read-only directory keeps `get_quick_models` and `get_quick_tasks` for images and videos.",
+  "",
+  "Interactive cards use `show_*` in place of `open_*` with the same suffix. Refresh the client tool list after upgrading.",
+  "",
   "| Retired tool | Replacement |",
   "| --- | --- |",
   "| `upload_product_images` / `product_upload_images` | Call `upload_material` once per image and retain the returned references in input order |",
   "| `upload_studio_image` / `import_studio_image` | `upload_material` with a host file, HTTPS URL or local stdio path |",
   "| `seedance_generate` | `get_marketing_quote` → `create_marketing_video` |",
-  "| `plan_video_ad` | Look up the required templates, Hooks and assets individually. Use `open_marketing_presets` for the picker. |",
+  "| `plan_video_ad` | Use `get_marketing_templates` and optional `get_hook_presets` to plan the ad in chat. |",
   "| `estimate_marketing_generation` | `get_marketing_quote` validates the configuration and returns a credit estimate |",
   "| `get_seedance_task`, `get_seedance_share_link` | `open_marketing_result` returns the status, result and share link |",
   "| `submit_recast_generation` | Pass the approved configuration to `create_recast_video` |",
   "| `preview_credit_confirmation` | Show the actual estimate and wait for approval |",
   "| `list_video_ad_templates`, `list_video_ad_hooks`, `list_seedance_history` | Use `get_marketing_templates`, `get_hook_presets`, `get_marketing_generations` |",
   "| `import_recast_showcase` | Use `upload_recast_video` for a supplied original. For a published showcase, use its template ID directly. |",
-  "| `image_list_models`, `video_list_models` | `get_quick_models` with `media_type` |",
-  "| `image_get_task`, `video_get_task` | `open_quick_result` with `media_type` |",
-  "| `image_list_tasks`, `video_list_tasks` | `get_quick_tasks` with `media_type` |",
+  "| `image_list_models`, `video_list_models`, `get_quick_models`, `get_audio_catalog` | `get_models` with `media_type` |",
+  "| `get_quick_quote`, `get_audio_quote` | `get_quote` with `media_type`. Keep Quick fields at the top level or pass the Audio Studio `request`. Use `requests` for a batch estimate. |",
+  "| `image_get_task`, `video_get_task` | `show_quick_result` with `media_type` |",
+  "| `image_list_tasks`, `video_list_tasks`, `get_quick_tasks`, `get_audio_tasks` | `get_tasks` with `media_type`. Read results from `items`, including single task lookups. Send `task_ids` for a batch. |",
   "| `image_retry_task`, `video_retry_task` | `retry_quick_task` with `media_type` |",
   "| `image_delete_task`, `video_delete_task` | `delete_quick_task` with `media_type` |",
-  "| `image_get_lineage`, `video_get_lineage`, `get_quick_task_lineage` | `get_quick_tasks` with `media_type`, `task_id` and `include_attempts=true` |",
+  "| `image_get_lineage`, `video_get_lineage`, `get_quick_task_lineage` | `get_tasks` with `media_type`, `task_id` and `include_attempts=true` |",
   "| `avatar_select` | `get_avatars({avatar_id})` looks up the exact Avatar. Search results also include material references. |",
   "",
   "Quick generation, task history, retries, deletion, lineage and product and Avatar management remain available. Clients using a retired name must update to its replacement and reconnect.",

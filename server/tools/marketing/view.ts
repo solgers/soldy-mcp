@@ -23,7 +23,7 @@ export function renderMarketingStudio(traceNavigation = false): string {
       uploadInput: "",
       linkFooter: "",
     }),
-    sharedScript: `${renderDownloadScript()}\n${readView("shared/studio.js")}`,
+    sharedScript: `${renderDownloadScript()}\n${readView("shared/template-browser.js")}\n${readView("shared/studio.js")}\n${readView("marketing/template-browser.js")}`,
     script: readView("marketing/studio.js"),
   });
 }

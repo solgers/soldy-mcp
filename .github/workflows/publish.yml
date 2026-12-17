@@ -59,7 +59,8 @@ jobs:
         run: bun install
 
       - name: Biome check
-        run: bunx @biomejs/biome check --no-errors-on-unmatched --files-ignore-unknown=true .
+        # The split checkout does not inherit the monorepo's pinned formatter.
+        run: bunx @biomejs/biome@2.3.11 check --no-errors-on-unmatched --files-ignore-unknown=true .
 
       - name: TypeScript check
         run: bunx tsc --noEmit

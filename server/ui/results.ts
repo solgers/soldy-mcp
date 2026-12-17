@@ -17,18 +17,61 @@ export const resultTemplate = {
   "openai/outputTemplate": uri,
 };
 
-function mediaUrl(value: unknown) {
+export function mediaUrl(value: unknown) {
   if (typeof value !== "string" || !URL.canParse(value)) return;
   const url = new URL(value);
-  if (mediaOrigins.includes(url.origin) && !url.username && !url.password)
+  if (
+    url.protocol === "https:" &&
+    mediaOrigins.includes(url.origin) &&
+    !url.username &&
+    !url.password
+  )
     return url.href;
 }
 
-export function generationResult(
+// Only expose public assets here. Original downloads use entitlement-aware URLs.
+export function publicMediaUrl(value: unknown): string | undefined {
+  const href = mediaUrl(value);
+  if (!href) return;
+  const url = new URL(href);
+  if (url.search || url.hash) return;
+  try {
+    const path = decodeURIComponent(url.pathname);
+    if (
+      /(?:^|\/)(?:generation-originals|audio-recordings|private)(?:\/|$)|audio(?:upload|rec)_|%[0-9a-f]{2}/i.test(
+        path,
+      )
+    )
+      return;
+  } catch {
+    return;
+  }
+  return href;
+}
+
+export function referenceImages(values: unknown[]): string[] {
+  return [
+    ...new Set(
+      values.map(publicMediaUrl).filter((url): url is string => Boolean(url)),
+    ),
+  ];
+}
+
+export function resultDetails(webUrl: string) {
+  return {
+    pollingScript: readView("results/polling.js"),
+    galleryScript: readView("results/gallery.js"),
+    galleryStyles: readView("results/gallery.css"),
+    detailStyles: readView("results/details.css"),
+    detailScript: readView("results/details.js"),
+    webOrigin: JSON.stringify(new URL(webUrl).origin),
+  };
+}
+
+export function quickResultUrls(
   kind: "image" | "video",
-  task: { status?: string; error?: string; results?: Record<string, unknown> },
-  summary: string,
-): CallToolResult {
+  task: { status?: string; results?: Record<string, unknown> },
+) {
   const data = task.results ?? {};
   let candidates: unknown[] = [];
   if (task.status === "succeeded") {
@@ -47,9 +90,18 @@ export function generationResult(
           : [data.image_url];
     }
   }
-  const urls = [
+  return [
     ...new Set(candidates.map(mediaUrl).filter((u): u is string => Boolean(u))),
   ];
+}
+
+export function generationResult(
+  kind: "image" | "video",
+  task: { status?: string; error?: string; results?: Record<string, unknown> },
+  summary: string,
+): CallToolResult {
+  const data = task.results ?? {};
+  const urls = quickResultUrls(kind, task);
   return {
     content: [
       { type: "text", text: summary },
@@ -74,15 +126,26 @@ export function generationResult(
 export function registerGenerationResult(server: McpServer, webUrl: string) {
   const readHtml = createViewReader(() =>
     renderView(readView("results/generation.html.tmpl"), {
+      ...resultDetails(webUrl),
       mediaOrigins: JSON.stringify(mediaOrigins),
     })
       .replace("</style>", () => `${readView("shared/download.css")}\n</style>`)
       .replace("<script>", () => `<script>\n${renderDownloadScript()}\n`),
   );
-  server.registerResource("generation-result", uri, { mimeType }, async () => ({
+  registerResultResource(server, webUrl, "generation-result", readHtml);
+}
+
+export function registerResultResource(
+  server: McpServer,
+  webUrl: string,
+  name: string,
+  readHtml: () => string,
+) {
+  const resourceUri = `ui://soldy/${name}.html`;
+  server.registerResource(name, resourceUri, { mimeType }, async () => ({
     contents: [
       {
-        uri,
+        uri: resourceUri,
         mimeType,
         text: readHtml(),
         _meta: {
@@ -96,7 +159,7 @@ export function registerGenerationResult(server: McpServer, webUrl: string) {
           "openai/widgetCSP": {
             resource_domains: mediaOrigins,
             connect_domains: mediaOrigins,
-            redirect_domains: mediaOrigins,
+            redirect_domains: [new URL(webUrl).origin, ...mediaOrigins],
           },
         },
       },

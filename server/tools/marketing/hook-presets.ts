@@ -33,7 +33,7 @@ export function registerHookPresets(
     {
       title: "Hooks Studio · Ad hooks",
       description:
-        "Each call returns an interactive Hooks Studio picker in the conversation. Call once when the user wants to browse, reopen or choose among published ad openings. The picker shows up to ten video previews per page and handles pagination. Uses the same category tabs as the website; defaults to Recommended. Pass selected_template_id when a Marketing template is already selected. Selecting a Hook keeps that template, materials and settings. With no selected template, the same card asks the user to choose one. Use get_hook_presets for recommendations, lookups or compatibility checks. Browsing and selecting never starts generation or spends credits.",
+        "Each call returns an interactive Hooks Studio picker in the conversation. Call once only for an explicitly requested Hooks Studio workflow or a continuation of one. The picker shows up to ten video previews per page and handles pagination. Uses the same category tabs as the website; defaults to Recommended. Pass selected_template_id when a Marketing template is already selected. Selecting a Hook keeps that template, materials and settings. With no selected template, the same card asks the user to choose one. Use get_hook_presets for recommendations, lookups or compatibility checks. Browsing and selecting never starts generation or spends credits.",
       inputSchema: {
         ...marketingInputs,
         selected_template_id: z.string().min(1).optional(),

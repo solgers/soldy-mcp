@@ -16,7 +16,7 @@ const plugin = json("plugins/soldy/.codex-plugin/plugin.json");
 const { name, version, repository } = plugin;
 const { url } = json("plugins/soldy/mcp.json").mcpServers.soldy;
 const description =
-  "Create product ads, generate images and videos, and remake authorized clips with Soldy. Requires a Soldy account. Generation uses credits.";
+  "Create product ads, generate images, videos and audio, and remake authorized clips with Soldy. Requires a Soldy account. Generation uses credits.";
 const icon = "./assets/icon.png";
 const output = process.argv[2] ?? `Soldy-ClawHub-${version}.zip`;
 
@@ -71,10 +71,20 @@ try {
   });
   add("README.md", read("config-examples/clawhub/README.md"));
   add("assets/icon.png", read("plugins/soldy/assets/logo.png"));
-  // Only ship the public skill and the references it names.
-  add("skills/soldy/SKILL.md", read("skills/soldy/SKILL.md"));
-  for (const topic of ["marketing", "material", "hooks", "quick", "recast"]) {
-    const path = `skills/soldy/references/${topic}.md`;
+  // Ship only the public guide, its references and the local review helper.
+  const helper = "skills/soldy/scripts/patch-skill.mjs";
+  add(helper, read(helper));
+  const guide = read("skills/soldy/SKILL.md");
+  add("skills/soldy/SKILL.md", guide);
+  const references = new Set(
+    Array.from(
+      guide.toString("utf8").matchAll(/\((references\/[a-z0-9-]+\.md)\)/g),
+      (match) => match[1],
+    ),
+  );
+  if (!references.size) throw new Error("No public Soldy references found");
+  for (const reference of references) {
+    const path = `skills/soldy/${reference}`;
     add(path, read(path));
   }
   const archive = execFileSync("zip", ["-q", "-X", "-", ...files], {

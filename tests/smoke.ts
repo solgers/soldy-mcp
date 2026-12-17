@@ -115,36 +115,31 @@ try {
 
   // ---- Quick Generator ---------------------------------
 
-  await runner.step("get_quick_models (video) (unified registry)", async () => {
-    const text = await call("get_quick_models", { media_type: "video" });
+  await runner.step("get_models (video) (unified registry)", async () => {
+    const text = await call("get_models", { media_type: "video" });
     if (!text.includes("seedance-2.0") || !text.includes("kling-2.6")) {
       throw new Error(
-        `get_quick_models (video) registry drift: ${text.slice(0, 300)}`,
+        `get_models (video) registry drift: ${text.slice(0, 300)}`,
       );
     }
   });
-  await runner.step("get_quick_models (image) (unified registry)", async () => {
-    const text = await call("get_quick_models", { media_type: "image" });
+  await runner.step("get_models (image) (unified registry)", async () => {
+    const text = await call("get_models", { media_type: "image" });
     if (!text.includes("gpt-image-2") || !text.includes("gemini")) {
       throw new Error(
-        `get_quick_models (image) registry drift: ${text.slice(0, 300)}`,
+        `get_models (image) registry drift: ${text.slice(0, 300)}`,
       );
     }
   });
-  await runner.step("get_quick_tasks (video)", async () => {
-    await call("get_quick_tasks", {
-      media_type: "video",
-      page: 1,
-      page_size: 5,
+  for (const media_type of ["video", "image", "audio"]) {
+    await runner.step(`get_tasks (${media_type})`, async () => {
+      const tasks: unknown = JSON.parse(
+        await call("get_tasks", { media_type, page_size: 5 }),
+      );
+      if (!isRecord(tasks) || !Array.isArray(tasks.items))
+        throw new Error(`Missing ${media_type} task list`);
     });
-  });
-  await runner.step("get_quick_tasks (image)", async () => {
-    await call("get_quick_tasks", {
-      media_type: "image",
-      page: 1,
-      page_size: 5,
-    });
-  });
+  }
   runner.skip(
     "create_video",
     'spends credits + takes minutes — manual: { model: "kling-2.6", mode: "text_to_video", prompt: "...", parameters: { duration: 5 } }',
@@ -153,6 +148,35 @@ try {
     "create_image",
     'spends credits + takes minutes — manual: { model: "gpt-image-2", mode: "text_to_image", prompt: "...", parameters: { image_size: "square_hd" } }',
   );
+
+  await runner.step("get_models (audio)", async () => {
+    const catalog: unknown = JSON.parse(
+      await call("get_models", { media_type: "audio" }),
+    );
+    if (
+      !isRecord(catalog) ||
+      !Array.isArray(catalog.speech_models) ||
+      !catalog.speech_models.length ||
+      !isRecord(catalog.voice_change) ||
+      !Array.isArray(catalog.clone_vendors)
+    )
+      throw new Error("Audio Studio catalog is incomplete");
+  });
+  runner.skip(
+    "create_audio",
+    "Requires approval of the current Audio Studio quote.",
+  );
+
+  for (const name of [
+    "create_image_batch",
+    "create_video_batch",
+    "create_audio_batch",
+  ]) {
+    runner.skip(
+      name,
+      "Each batch submission requires approval and may spend credits.",
+    );
+  }
 
   // ---- Marketing Studio (read-only discovery) ---------------------------
   await runner.step("get_marketing_generations", async () => {

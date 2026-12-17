@@ -90,6 +90,10 @@ test("directory lookups return only public catalog fields and authorized task su
     async (input: string | URL, init: RequestInit) => {
       const url = new URL(input);
       assert.equal(init.method ?? "GET", "GET");
+      assert.equal(
+        new Headers(init.headers).has("X-Soldy-Model-Surface"),
+        false,
+      );
       const path = url.pathname.replace(/^\/api\/v1\/public\//, "");
       assert.ok(Object.hasOwn(fixtures, path), path);
       assert.equal(
@@ -136,7 +140,7 @@ test("directory lookups return only public catalog fields and authorized task su
     assert.ok(!response.isError, JSON.stringify(response.content));
     assert.doesNotMatch(
       JSON.stringify(response),
-      /private-|status_tool|_meta|open_\w+_result/,
+      /private-|status_tool|_meta|(?:open|show)_\w+_result/,
     );
     assert.ok(response.structuredContent);
     const text = JSON.stringify(response.structuredContent);

@@ -1,8 +1,28 @@
 # Soldy CLI and MCP
 
-Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Context Protocol (MCP). Create product video ads in Marketing Studio, remake a reference clip in Recast Studio, or choose an opening in Hooks Studio. Quick generates images and videos directly.
+Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Context Protocol (MCP). Create product ads, openings and reference-based videos with general media tools and the user's applicable skill. Use Marketing, Hooks or Recast Studio only when explicitly requested. Use the [media generation guide](skills/soldy/references/media.md) for images, videos, speech, voice changes and authorized voice cloning.
 
 [Connect to the remote MCP server](https://soldy.ai/mcp) or start a local stdio server with `npx -y @soldy_ai/cli mcp`.
+
+## Workflow commands
+
+In a chat with Soldy selected, start a request with a command. For example, send `/marketing Make a UGC try-on ad for the navy hoodie I just selected`. The assistant matches a published example. Ask to browse if you prefer to choose one yourself. Generation needs a quote and confirmation.
+
+| Command | Purpose |
+| --- | --- |
+| `/marketing` | Use a Marketing Studio template |
+| `/hooks` | Use the Hooks Studio workflow |
+| `/recast` | Remake an authorized reference clip in Recast Studio |
+| `/convert-skill` | [Convert an existing skill](skills/soldy/references/convert-skill.md) and report compatibility gaps |
+| `/help` | Explain the commands without generating |
+
+These are chat commands. The assistant keeps the user's brief in context and sends only the leading token to the existing read-only tool, for example `load_skill({"command":"/marketing"})`. Soldy resolves the token from the tool arguments. It does not publish MCP prompts or require a client slash menu.
+
+`load_skill({})` still reads the entry guide. `load_skill({"file":"references/marketing.md"})` reads the same guide as `/marketing`. Choose one selector at a time. Commands are case-insensitive and must match a whole token. Unknown commands and conflicting selectors return a tool error. The read-only directory has no `load_skill` tool.
+
+Attach a `.skill` archive or paste a workflow and ask `/convert-skill`. The assistant previews direct tool-name replacements and reports model compatibility and platform dependencies in chat. Only approved tool names change. The package keeps its original language, prompts and steps without added Studio routes or Soldy runtime rules. With no explicit tool names the source stays untouched. Conversion never runs or uploads the skill.
+
+Ordinary image, video, audio, product-ad and reference-based requests use general media capabilities. Name a Studio or use its explicit command to enter that Studio workflow.
 
 ## Soldy CLI
 
@@ -57,13 +77,15 @@ ask Hermes to create an image or video with Soldy.
 | `src/recast-*.ts` | Existing Recast product and admin CLI entry points and their helpers |
 | `server/transport/` | HTTP protocol, discovery, authenticated sessions and lifecycle |
 | `server/api/` | Soldy REST client, upload/path helpers and API errors |
-| `server/tools/marketing/` | Marketing and Hooks catalog tools, creation card and generation |
+| `server/tools/marketing/` | Ad templates, Hooks, quotes and generation |
 | `server/tools/recast/` | Published catalog, showcase card, reference-video import, quoting and generation |
+| `server/tools/audio/` | Speech models, voice previews, recording uploads, quotes, creation and task history |
+| `server/tools/media-*.ts` | Shared discovery, quoting, batch generation and task status |
 | `server/tools/assets/` | Product/avatar libraries and shared Studio material upload/picker tools |
 | `server/tools/{quick,quick-models,quick-filter,workspace}.ts` | Direct image/video generation and workspace selection |
 | `server/ui/` | Shared HTML loading, result-card registration and web links |
 | `server/instructions.ts` | Server routing and execution boundaries |
-| `web/src/{marketing,recast}/` | Studio-specific browser markup, scripts and previews |
+| `web/src/recast/` | Recast showcase browser, studio and previews |
 | `web/src/{shared,results,auth}/` | Shared Studio controls/material dialog, result view and login callback pages |
 | `skills/` | Studio workflows and Recast admin instructions |
 | `scripts/` | Build, resource compatibility and actual tool catalog export |
@@ -72,17 +94,12 @@ ask Hermes to create an image or video with Soldy.
 Run `bun run build` to clear obsolete build output and compile the server into `dist/`. The public entry points remain `dist/index.js` and `dist/http.js`. Published showcases come from the API. The published package includes the HTML views alongside the compiled server. The widgets use inline CSS and JavaScript and need no separate browser build step. The organization and workspace consent form runs on the Soldy website.
 
 Add tools to their owning domain and wire registration in `server/server.ts`.
-Domain tools use `server/api` for REST and `server/ui` for shared presentation;
-they do not depend on the HTTP transport. Marketing and Recast share the
-material picker, controls and quote/submission UI in `web/src/shared`.
-Keep module names aligned across server and browser code (`studio`, `gallery`).
-Hooks currently belongs to the Marketing workflow; it does not need a duplicate
-Studio implementation. A small capability stays
-a file until there are multiple cohesive parts to group.
+Domain tools use `server/api` for REST and `server/ui` for shared presentation.
+They are independent of the HTTP transport.
 
-Edit the Studio workflow sources in `services/mcp/skills/soldy/`. Both HTTP and stdio clients can read these same files through the read-only `load_skill` tool. Call it without arguments for the entry guide, or pass a skill-relative file such as `references/recast.md`. A separate plugin installation is optional for this workflow.
+Edit the Studio workflow sources in `services/mcp/skills/soldy/`. Both HTTP and stdio clients can read these same files through the read-only `load_skill` tool. Call it without arguments for the entry guide, pass a [workflow command](#workflow-commands), or supply a skill-relative file such as `references/recast.md`. A separate plugin installation is optional for this workflow.
 
-Cards and Agent workflows share Marketing/Recast quote, generate and result tools.
+Explicit Marketing and Recast Studio workflows support their existing editable cards and quote flows.
 For Marketing ads, `create_product` can identify a product from its uploaded images and returns a library reference. Repeating the same set of image contents in a workspace reuses the saved product and its original view order. Recast can select the saved images under Elements → Products.
 
 The app-only `upload_studio_material` action transports files selected inside a card.
@@ -101,8 +118,8 @@ the absolute path to `services/mcp/server/index.ts` and set
 `SOLDY_MCP_LIVE_UI = "1"` in that server's environment. Reconnect once after
 switching entry points. Keep your existing API and workspace settings.
 
-With this flag, each MCP `resources/read` for a Marketing, Hooks, Recast or result
-card renders the current files in `web/src/`. Edit the template, CSS or browser
+With this flag, each MCP `resources/read` for a Recast or result card renders
+the current files in `web/src/`. Edit the template, CSS or browser
 JavaScript, then open a new card in the conversation. A mounted card keeps its
 current document and edits. A host that caches resources must request the URI
 again to pick up the changes. TypeScript tool or registration changes take
@@ -151,9 +168,9 @@ In Claude Code, run `claude mcp add --transport http soldy <MCP_URL>` with the
 URL for your environment, then open `/mcp` to authorize. Complete Soldy login,
 choose an organization/workspace, then allow the connection. Deny returns
 `access_denied` to the same client. Reauthorize to change workspaces.
-The scoped connection exposes template browsing, Recast examples, image/video
-model discovery, workspace task reads, quotes and Quick Generation v2 creation. Use
-public HTTP(S) URLs in the existing `input_assets` slots. Use `get_quick_quote` with the chosen model, mode, parameters and reference slots to check the current estimate and any free duration limit. Pass the approved billing choice to creation. Reuse existing products, avatars, setups and outputs with `source_type`, `source_id` and `url` in each input slot. A saved upload can be reused with
+The scoped connection exposes template browsing, Recast examples, model discovery,
+workspace task reads, quotes, Quick Generation v2 and Audio Studio. For Quick, use
+public HTTP(S) URLs in the existing `input_assets` slots. Use `get_quote` with the media type, chosen model, mode, parameters and reference slots to check the current estimate and any free duration limit. Pass the approved billing choice to creation. Reuse existing products, avatars, setups and outputs with `source_type`, `source_id` and `url` in each input slot. A saved upload can be reused with
 `{ "url": "...", "material_id": "mlib_..." }`. A failed upload stops
 submission. Files already saved remain in the workspace. The local API-key
 transport keeps its existing input behavior. Generation uses the organization's credits.
@@ -170,7 +187,7 @@ Route that document and `/api/v1/mcp-oauth/*` to Go API. The user's browser
 opens the Soldy web consent page and returns to the registered client callback.
 Loopback URLs are for desktop clients on the same machine.
 
-Call `open_recast_showcases` to browse published Studio templates from the configured API, three per page. Selecting a template opens its editable draft in the same card with the published template ID, original video, example images and output settings. The picker plays visible video previews muted. Switch between Explore and Trending or scroll for more templates in the same card. Saving shares the draft with hosts that support context updates or widget state. Otherwise it stays in the current card. View more opens Recast Studio in the configured web environment.
+Call `show_recast_showcases` to browse published Studio templates from the configured API, three per page. Selecting a template opens its editable draft in the same card with the published template ID, original video, example images and output settings. The picker plays visible video previews muted. Switch between Explore and Trending or scroll for more templates in the same card. Saving shares the draft with hosts that support context updates or widget state. Otherwise it stays in the current card. View more opens Recast Studio in the configured web environment.
 
 
 
@@ -242,7 +259,7 @@ node scripts/package-clawhub.mjs /tmp/soldy-clawhub.zip
 unzip -l /tmp/soldy-clawhub.zip
 ```
 
-The archive includes the public Soldy skill, its five references, the icon, the connection guide and four manifests. Upload it separately as a ClawHub Bundle Plugin. Building the archive does not publish anything.
+The archive includes the public Soldy skill, its workflow references, the icon, the connection guide and four manifests. Upload it separately as a ClawHub Bundle Plugin. Building the archive does not publish anything.
 
 ### Claude Desktop, Cursor and Gemini CLI (stdio)
 
@@ -281,11 +298,140 @@ environment variable instead; it always takes precedence. Get an API key at
 
 ## What You Can Do
 
-Two one-shot generation paths — no projects, no conversational agent.
+**Shared queries for image, video and audio generation**
+
+On the full MCP server, pass `media_type` as `image`, `video` or `audio` to
+`get_models`, `get_quote` and `get_tasks`. Use the requested output type even
+when the references have another type. Marketing and Recast keep their own tools.
+
+Every Soldy model has a `description` of its capabilities. Selected models also have
+a `purpose` suggesting when to choose them. Check live constraints before using
+any suggestion. Honor a compatible model named by the user, even if it has no
+`purpose`.
+
+| Goal | Arguments in addition to `media_type` |
+| --- | --- |
+| Discover models | Omit other fields to browse or pass an exact `model` to `get_models`. |
+| Estimate one task | Pass Quick settings directly to `get_quote`. For audio, put the settings in `request`. |
+| Compare estimates | Pass `requests` to `get_quote` with 1–6 independent configurations. Each entry uses the Quick quote fields or a raw audio request. Each covers one output. Quote voice clones individually. |
+| Browse tasks | Call `get_tasks` with optional `page_size`. Quick supports `page` and `project_id`. Audio supports `cursor` and `kind`. |
+| Read one task | Pass `task_id` to `get_tasks`. Quick also supports `include_attempts=true` for retry history. |
+| Read several tasks | Pass 1–8 IDs in `task_ids` to `get_tasks`. Repeated IDs retain their positions. Omit filters and `task_id`. Each item contains its zero-based `index`, `task_id` and either `task` or `error`. |
+| Preview one task | On request, call `show_quick_result` with the existing `task_id` for an image, video, speech or voice change task. |
+| Preview a batch | Use `show_batch_results` with one `media_type` and 1–24 distinct `task_ids` in submission order. Each task occupies one tile, including failures. The gallery shows 12 tasks per page and the first output per successful task. |
+
+Clicking **Reference** can send `selected_result` to the host. Use its
+`status_tool`, `task_id` and `media_type` to identify the task. Its zero-based
+`preview_index` refers to the task’s preview list. Verify the original output
+and workspace permissions before reuse. Selection never submits a task or
+authorizes spending.
+
+**Reference a saved image**
+
+Use `show_materials` to choose workspace images from uploads, products, avatars
+or generations. The picker returns the workspace and ordered `selected_materials`
+to the host when the user confirms a selection. A host without interactive
+cards can use `get_studio_materials` and let the user choose in chat.
+
+For a named product in a new conversation, query the active workspace again.
+
+```json
+{ "source": "products", "search": "@White Tea", "include_references": true }
+```
+
+Use only a `unique` exact name in the requested source. Ask for a selection
+when multiple matches or incomplete results prevent resolving the name.
+Generated image search covers one fetched page. Names are scoped lookups,
+so an old ordinal or a renamed item cannot establish a selection.
+
+For Quick, place the selected `token` in the prompt and pass its paired
+`reference` in the file slot from `get_models`. Keep the original `url`,
+source identity, selected product views and output index when present.
+The picker key identifies the source across lookups. At Quick submission the
+adapter resolves each token against the inputs, then numbers the references by
+media type in input order, like the website. For example, the first product
+gets `@material:[Image 1]` and keeps its saved product ID in `source_id`.
+Additional views follow the primary images. The mask has no mention number.
+Browsing and selecting spend no credits and grant no approval to generate.
+
+**Generate multiple outputs with the same settings**
+
+Pass the requested `count` at the top level of both `get_quote` and the
+corresponding creation tool. It defaults to 1. Show the quoted total once
+and get approval for that quantity. Requote if the quantity changes.
+
+| Tool | Supported quantity | Result |
+| --- | --- | --- |
+| `create_image` | 1–4, subject to the model's `count` choices in `get_models`. Some models accept only 1 or 4. | One task with the requested number of images. |
+| `create_video` | 1–6 | One task per video. |
+| `create_audio` | 1–6 for speech or voice change. Quote and create one clone at a time. | One task per recording, subject to the shared running task limit. |
+
+For example, use `count=3` with one audio `request` to get three takes of the
+same line. For multiple images or videos, include the exact `prompt`, any
+`project_id` and reference receipts in the quote. Supply `video_seconds` for
+video inputs and put `generate_audio` and `negative_prompt` in `parameters`
+when applicable. For multiple videos or recordings, submit the same settings
+and `count` with the quote's top-level `billing` and `confirmed=true`. Read
+the ordered submission receipts as described below.
+
+**Quote and submit a batch with different settings**
+
+Each batch contains 1–6 independent requests of one output type. Use one
+entry per output. Omit `count` both inside and alongside `requests`. Repeated
+entries create separate tasks and can each spend credits. Prepare saved
+workspace receipts for Quick references and retain the identity fields on each
+`input_assets` entry. Put `model`, `mode`, `prompt`, `ratio`, `resolution`,
+`duration`, `input_assets` and `video_seconds` on each Quick request as applicable.
+Put other controls such as `quality` and `generate_audio` in `parameters`.
+Audio accepts raw `speech` and `voice_change` requests. Both kinds share a limit
+on running tasks. The tool checks current usage before each group and waits
+up to 20 seconds for available slots during batch submission. Admission
+checks capacity again under a per-user lock.
+
+Existing OAuth grants must reconnect for Audio Studio access. Other access
+is unchanged. Upload a recording with `upload_audio` and pass the private
+`recording` receipt unchanged in the same workspace. Source recordings
+and voice training samples are excluded from task results.
+
+Charges follow the website's settlement rules. The final charge can be higher
+or lower than the estimate. A price change alone does not require another
+quote or confirmation.
+
+For example, replace `MODEL_ID` with a model that supports both durations and
+call `get_quote` with the following video settings.
+
+```json
+{
+  "media_type": "video",
+  "requests": [
+    { "model": "MODEL_ID", "mode": "text_to_video", "prompt": "A sailboat at dawn", "duration": 5 },
+    { "model": "MODEL_ID", "mode": "text_to_video", "prompt": "A sailboat at dusk", "duration": 10 }
+  ]
+}
+```
+
+Show the workspace, each estimate, total `estimated_credits`, `available_credits`
+and projected balance. A quote reserves neither credits nor free uses. Stop if
+the quote fails or `can_afford` is false. Requote and confirm changes to the
+workspace, settings, selection or billing choice. If a free offer expires,
+stop and ask before spending credits.
+
+After the user approves the entire batch, call `create_video_batch` with the
+original `requests` array, the quote's top-level `billing` and `confirmed=true`.
+Use `create_image_batch` or `create_audio_batch` for the other output types.
+Batch calls need no `request_id`. Repeating the call can incur new charges.
+
+Read `submitted_count`, `failed_count`, `unknown_count`, `not_submitted_count` and each item's
+zero-based `index` and `status`. A `submitted` entry has its own `task_id`.
+Another entry may report `submission_failed` or `unknown`. Keep the accepted
+task IDs, check history for uncertain submissions and never replay the whole
+batch automatically. A `not_submitted` item never reached generation. After
+authorization loss, reconnect before requesting a new quote. Submit remaining
+items only after approval. Use `get_tasks` for progress.
 
 **Quick Create** (provider-agnostic direct render)
 
-Call `get_quick_models` with `media_type` alone to browse the current account's
+Call `get_models` with `media_type` alone to browse the current account's
 catalog. Add an exact `model` ID for details. To check a proposed setup, send
 the known constraints together in one read-only call.
 
@@ -303,30 +449,41 @@ For video, pass `resolution` as a pixel height or a model label. Filtering and
 submission use the selected mode and reference profile to resolve the exact
 catalog value. Unsupported resolutions are rejected before generation.
 
-Each call reads the same published registry as Quick. A matching model must
-support the requested controls in a single mode and input profile. Supply
-additional scalar controls in `parameters`. Pass `inputs: {}` for text alone,
+Discovery starts with the Quick catalog and includes eligible MCP additions.
+A matching model must support the requested controls in a single mode and
+input profile. Supply additional scalar controls in `parameters`. Pass `inputs: {}` for text alone,
 or omit `inputs` if the reference counts are unknown. The result lists matching
 `models` and, for filtered searches, `exclusions` with reasons. The read-only
-Claude directory keeps its `items` response and exposes a subset of controls.
+Claude directory retains `get_quick_models` and `get_quick_tasks`, its `items`
+response and a subset of controls.
+
+For image discovery, `image_intent` accepts `masked_edit`, `high_resolution`,
+`typography`, `portrait`, `stylized` or `multiple_references`. Omit it from quotes
+and submissions. When a match stands out, `recommended_model_id` and
+`recommendation_reason` explain the choice. For video, `default_model_id`
+identifies Seedance 2.5 when it matches the filters.
 
 Use the returned settings and actual reference files for an approved
 submission. Discovery checks catalog constraints only. It does not inspect
 files, check account benefits, quote credits or reserve a generation.
 
+**Audio Studio**
+
+Use the full MCP connection over stdio or authorized HTTP. Audio Studio keeps
+personal voices and recordings under the user and organization. MCP shows
+only your own audio tasks. The read-only directory omits Audio Studio.
+
+1. Call `get_models` with `media_type="audio"` for current models and limits. For general preset narration, use `default_model_id` (`seed-tts-3.0` when available) if it fits the chosen voice and settings. Compare the `speech_models` entries for specialized controls. For voice conversion and cloning, check `voice_change` and `clone_vendors`. Use `get_audio_voices` for preset previews or your cloned voices.
+2. For voice change or cloning, use `upload_audio` with an authorized recording. Keep the returned `recording` receipt. For video references, use the regular material upload flow.
+3. Call `get_quote` with `media_type="audio"` and a `request` of kind `speech`, `voice_change` or `voice_clone`. After the user approves the settings and estimate, submit `create_audio` once with the same request, billing and `confirmed=true`. Cloning also requires explicit confirmation of voice rights.
+4. Use `get_tasks` with `media_type="audio"` for progress, history or the finished MP3’s `output_url`. For playback, call `show_quick_result` with `media_type="audio"` and `task_id`. Check clone status with `get_audio_voices` and the returned voice ID.
+
 **Marketing Studio** (template-driven Video Ads)
 
-- Browse the live published template catalog — 21 formats across UGC (UGC Try
-  On, Unboxing ASMR, Direct to Camera, Routine Insert, Try It On Face, Sneakers
-  Try-On, Testimonial, This Saved Me, Before & After, Show How It Works, Giant
-  Figure, …) and commercial (TV Spot, Hyper Motion, Wild Concept, Product In
-  Use, Close-Up-Detail Proof, Show the Texture, Model Pro Try-On) — plus a
-  `Direct` no-template fallback
-- Render an ad from a single call, with the template's own duration limits
-- Attach an optional opening hook from the Hooks Studio library
-- Attach role-tagged product/avatar reference images across aspect ratios
-  (9:16, 16:9, 1:1, …)
-- Share generated Video Ads via public read-only links and browse render history
+- Match a published example with `get_marketing_templates`. UGC and Commercial each contain template groups with one or more examples. Keep the chosen example's exact ID.
+- For optional openings, use `get_hook_presets`. Pass `marketing_template_id` to find compatible Hooks or omit it to browse openings first. Present choices in chat and keep the selected `hook_id`. Browsing and selection never authorize generation.
+- Open `open_marketing_studio` with the selected example and preserve its draft. Quote the resulting configuration with `get_marketing_quote`. Check the product, presenter, prompt, opening, settings and cost. After approval, submit that exact configuration once with `create_marketing_video`.
+- Review results with `open_marketing_result` or use `get_studio_generation_status` for text-only progress.
 
 ## Standalone Recast commands
 
@@ -393,7 +550,7 @@ Refresh the client tool catalog after upgrading. The following old names are rep
 
 Workspace-bound OAuth exposes `create_avatar` (one portrait attachment or HTTPS image in the granted workspace), `get_avatars`, `parse_product_url` and `delete_quick_task` with server-enforced workspace restrictions. Local-file library creation, organization-wide private Hooks, unscoped Marketing history, workspace switching and destructive library operations remain unavailable to that grant. Enabling those requires an explicit permission and resource-scope contract, not removal of the authorization boundary. Quick deletion, retry and draft finalization check the actual task and parent project against the approved workspace, then use the website handlers. Running tasks and unsettled image charges remain protected. API and MCP deployments must both be updated for these remote routes.
 
-Query tools use `get_*`; creation tools use `create_*`. Collections use plural nouns and individual quotes use singular `quote`. `get_avatars` always returns `items`, including an exact `avatar_id` lookup. UI opening tools retain `open_*` / `show_*`.
+Query tools use `get_*`; creation tools use `create_*`. Collections use plural nouns and individual quotes use singular `quote`. `get_avatars` always returns `items`, including an exact `avatar_id` lookup. Interactive cards, pickers and results use `show_*`.
 
 Additional tool migrations (refresh the connection after upgrade):
 
@@ -401,9 +558,10 @@ Additional tool migrations (refresh the connection after upgrade):
 | --- | --- |
 | search_avatars | get_avatars |
 | list_workspaces | get_workspaces |
-| list_quick_models | get_quick_models |
-| list_quick_tasks | get_quick_tasks |
-| get_quick_task_lineage | get_quick_tasks with task_id and include_attempts=true |
+| list_quick_models / get_quick_models / get_audio_catalog | get_models with media_type |
+| get_quick_quote / get_audio_quote | get_quote with media_type |
+| list_quick_tasks / get_quick_tasks / get_audio_tasks | get_tasks with media_type, read items |
+| get_quick_task_lineage | get_tasks with media_type, task_id and include_attempts=true |
 | list_studio_materials | get_studio_materials |
 | list_marketing_templates | get_marketing_templates |
 | list_hook_presets | get_hook_presets |
@@ -423,6 +581,11 @@ Upload and card naming migration:
 | --- | --- |
 | import_studio_image / upload_studio_image | upload_material |
 | import_recast_video | upload_recast_video |
-| show_marketing_presets | open_marketing_presets |
-| show_hook_presets | open_hook_presets |
-| show_recast_showcases | open_recast_showcases |
+| open_hook_presets | open_hook_presets |
+| open_marketing_presets | open_marketing_presets |
+| open_marketing_result | open_marketing_result |
+| open_marketing_studio | open_marketing_studio |
+| open_quick_result | show_quick_result |
+| open_recast_result | show_recast_result |
+| open_recast_showcases | show_recast_showcases |
+| open_recast_studio | show_recast_studio |

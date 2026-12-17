@@ -11,7 +11,11 @@ import {
   type MarketingTemplateRow,
   toPlannedTemplates,
 } from "./marketing/register.js";
-import { type GenerationTask, readQuickAttempts } from "./quick.js";
+import {
+  type GenerationTask,
+  readQuickAttempts,
+  resolveQuickTask,
+} from "./quick.js";
 import { quickQuery } from "./quick-filter.js";
 import { type ModelParam, queryQuickModels } from "./quick-models.js";
 import { registerRecastLookup } from "./recast/gallery.js";
@@ -84,6 +88,8 @@ function quickSummary(media: "image" | "video", task: GenerationTask) {
     status: task.status,
     urls: structuredContent?.urls,
     poster: structuredContent?.poster,
+    media_variant: task.media_variant,
+    media_expires_at: task.media_expires_at,
   };
 }
 
@@ -205,7 +211,7 @@ export function registerDirectoryTools(
     {
       title: "View Quick tasks",
       description:
-        "Read existing image or video task statuses and output links in the authorized workspace. Supply a task ID for one task or use pagination and an optional project filter.",
+        "Read existing image or video task statuses and output links in the authorized workspace. Supply a task ID to get or refresh display links for one task. Paginated lists with an optional project filter return stored previews.",
       inputSchema: {
         media_type: mediaType,
         task_id: taskId.optional(),
@@ -221,9 +227,16 @@ export function registerDirectoryTools(
         // The single-task endpoint polls providers. Read the stored snapshot
         // from the workspace-scoped history and return only the requested ID.
         const attempts = await readQuickAttempts(client, media_type, task_id);
-        const items = attempts
-          .filter((task) => task.id === task_id)
-          .map((task) => quickSummary(media_type, task));
+        const task = attempts.find((item) => item.id === task_id);
+        if (!task)
+          throw new Error("Task not found in the authorized workspace.");
+        const current = await resolveQuickTask(
+          client,
+          media_type,
+          task_id,
+          task,
+        );
+        const items = [quickSummary(media_type, current)];
         return result({ items, page: 1, total_count: items.length });
       }
       const response = await client.get<GenerationTask[]>(

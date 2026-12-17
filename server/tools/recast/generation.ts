@@ -5,7 +5,12 @@ import { z } from "zod";
 import type { ApiResponse, SoldyAPIClient } from "../../api/client.js";
 import { insufficientCreditsResult } from "../../api/errors.js";
 import { appAndModel } from "../../ui/resources.js";
-import { generationResult, resultTemplate } from "../../ui/results.js";
+import {
+  generationResult,
+  mediaUrl,
+  referenceImages,
+  resultTemplate,
+} from "../../ui/results.js";
 import { sourceRatio } from "./catalog.js";
 import { readRecastTrial, trialUnavailable } from "./free-trial.js";
 import { RECAST_GALLERY_URI } from "./gallery.js";
@@ -139,7 +144,7 @@ export function registerRecastGeneration(
     {
       title: "Import Recast reference video",
       description:
-        "Import the original video already supplied for Recast. Follow references/material.md for source selection. Pass exactly one source: file, an accessible HTTPS video in source_url, or (local stdio only) the actual attachment path in local_path. Never invent a URL or ask for the video twice. If the attachment is unreadable, explain why in chat. When ready, open_recast_studio with the returned template_id and the selected replacements. Never starts generation.",
+        "Import the original video already supplied for Recast. Follow references/material.md for source selection. Pass exactly one source: file, an accessible HTTPS video in source_url, or (local stdio only) the actual attachment path in local_path. Never invent a URL or ask for the video twice. If the attachment is unreadable, explain why in chat. When ready, show_recast_studio with the returned template_id and the selected replacements. Never starts generation.",
       inputSchema: {
         file: fileInput.optional(),
         ...(client.supportsLocalFileUploads
@@ -177,7 +182,7 @@ export function registerRecastGeneration(
     "get_recast_reference",
     {
       description:
-        "Read the processing state of a reference imported by upload_recast_video. When ready, pass the returned template_id and current edits to open_recast_studio. On failure, explain the returned reason in chat. Does not start video generation.",
+        "Read the processing state of a reference imported by upload_recast_video. When ready, pass the returned template_id and current edits to show_recast_studio. On failure, explain the returned reason in chat. Does not start video generation.",
       inputSchema: { reference_id: id },
       annotations: {
         readOnlyHint: true,
@@ -285,7 +290,7 @@ export function registerRecastGeneration(
     return draft;
   }
   server.registerTool(
-    "open_recast_studio",
+    "show_recast_studio",
     {
       title: "Recast Studio",
       description:
@@ -512,7 +517,7 @@ export function registerRecastGeneration(
     },
   );
   server.registerTool(
-    "open_recast_result",
+    "show_recast_result",
     {
       description:
         "Open the Recast result card for progress, preview or download. The card updates its own progress. For an explicit text-only request use get_studio_generation_status.",
@@ -532,27 +537,65 @@ export function registerRecastGeneration(
   );
 }
 
+// Take display settings from the submitted edit, never the provider rewrite.
+const recastSnapshot = z.object({
+  model: z.string().optional(),
+  mode: z.string().optional(),
+  ratio: z.string().optional(),
+  resolution: z.string().optional(),
+  duration: z.number().optional(),
+  keep_original_bgm: z.boolean().optional(),
+  user_input: z.string().optional(),
+  images: z
+    .array(
+      z.object({
+        thumbnail_url: z.string().nullish(),
+        url: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+
 export async function readRecastGeneration(
   client: SoldyAPIClient,
   webUrl: string,
   task_id: string,
 ) {
-  const t = data(
+  const { template, user_request, ...t } = data(
     await client.get(`/public/recast/tasks/${task_id}`),
     z.object({
       id,
       status: z.string(),
       project_id: id,
-      result_url: httpsUrl.optional(),
-      cover_url: httpsUrl.optional(),
+      result_url: httpsUrl.transform(mediaUrl).optional(),
+      cover_url: httpsUrl.transform(mediaUrl).optional(),
       current_stage: z.string(),
+      template: z.object({ name: z.string() }).nullish().catch(undefined),
+      user_request: recastSnapshot.nullish().catch(undefined),
+      created_at: z
+        .number()
+        .int()
+        .positive()
+        .max(8640000000000)
+        .transform((seconds) => new Date(seconds * 1000).toISOString())
+        .optional()
+        .catch(undefined),
+      credit_refunded: z.boolean().optional(),
       error: z.string().optional(),
       failure_reason: z.string().optional(),
       reserved_credit_cost: z.number(),
       charged_cost: z.number(),
     }),
   );
+  const { images, user_input, ...settings } = user_request ?? {};
+  const references = referenceImages(
+    images?.map((image) => image.thumbnail_url || image.url) ?? [],
+  );
   const details = {
+    ...settings,
+    prompt: user_input,
+    template_name: template?.name,
+    ...(references.length && { references }),
     task_id: t.id,
     project_url: new URL(`/app/recast-studio/projects/${t.project_id}`, webUrl)
       .href,
@@ -572,7 +615,7 @@ export async function readRecastGeneration(
     structuredContent: {
       ...preview.structuredContent,
       ...details,
-      status_tool: "open_recast_result",
+      status_tool: "show_recast_result",
     },
   };
 }

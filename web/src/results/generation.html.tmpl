@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Generation result</title>
 <style>
-:root{color-scheme:light dark;font:14px/1.5 system-ui,sans-serif}*{box-sizing:border-box}body{margin:0;padding:12px;color:CanvasText;background:Canvas}
-header{display:flex;justify-content:space-between;margin-bottom:12px}#media{display:grid;gap:12px}figure{margin:0}img,video{display:block;width:100%;height:clamp(200px,65vw,440px);object-fit:contain;background:light-dark(#f5f5f4,#232323);border-radius:12px}
+*{box-sizing:border-box}body{margin:0;padding:12px}
+#media{display:grid;gap:16px}figure{margin:0;min-width:0}
 p{margin:4px 0}#status:empty{display:none}
 
 [hidden]{display:none!important}button{font:inherit;cursor:pointer;margin:6px 6px 0 0}button:disabled{cursor:wait}
@@ -13,8 +13,8 @@ p{margin:4px 0}#status:empty{display:none}
   gap: 12px;
   min-height: clamp(160px, 35vw, 260px);
   padding: 20px;
-  border-radius: 12px;
-  background: light-dark(#f5f5f4,#232323);
+  border-radius: 10px;
+  background: var(--surface);
 }
 .generation-panel:focus {
   outline: none;
@@ -38,7 +38,7 @@ p{margin:4px 0}#status:empty{display:none}
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
-  background: light-dark(#f3f3f3, #232528);
+  background: var(--surface);
   pointer-events: none;
 }
 .generation-panel:has(.generation-status[aria-busy="true"]) .generation-loader {
@@ -69,11 +69,11 @@ p{margin:4px 0}#status:empty{display:none}
     opacity: 0.13;
   }
 }
-.generation-status[aria-busy="true"] {
+.generation-panel > .generation-status[aria-busy="true"] {
   position: absolute;
-  inset-inline-start: 50%;
+  inset-inline: 12px;
+  margin-inline: auto;
   bottom: 32px;
-  transform: translateX(-50%);
   width: max-content;
   max-width: calc(100% - 24px);
   padding: 8px 16px;
@@ -93,13 +93,15 @@ p{margin:4px 0}#status:empty{display:none}
   border-radius: 999px;
   padding: 5px 12px;
 }
-.generation-panel .studio-result video {
-  display: block;
-  max-height: 440px;
-  background: light-dark(#f5f5f4,#232323);
-}
-</style></head><body><header id="studio-heading" hidden><span id="studio-name"></span><b>Soldy</b></header><section><div class="generation-loader" aria-hidden="true"><svg></svg></div><p class="generation-status" id="status" role="status">Loading result…</p><main class="studio-result" id="media"></main></section><button id="refresh" hidden>Refresh status</button>
+#context:empty,#receipt:empty {display:none}
+.result-billing {margin-top:10px}
+{{detailStyles}}
+{{galleryStyles}}
+</style></head><body><div id="context"></div><section><div class="generation-loader" aria-hidden="true"><svg></svg></div><p class="generation-status" id="status" role="status">Loading result…</p><main class="studio-result" id="media"></main></section><div id="receipt"></div>
 <script>
+{{pollingScript}}
+{{detailScript}}
+{{galleryScript}}
 (() => {
  const parentWindow = window.parent, status = document.getElementById('status'), media = document.getElementById('media');
   function observeGenerationLoader(generationLoader) {
@@ -140,7 +142,8 @@ p{margin:4px 0}#status:empty{display:none}
   }
  const loaderObserver = observeGenerationLoader(document.querySelector(".generation-loader"));
  const origins = {{mediaOrigins}};
- const refresh = document.getElementById('refresh');
+ let studioRefresh, sizeObserver, readFailures = 0;
+ const polling = createResultPolling(poll);
  const active = new Set(['pending','queued','running','processing','in_progress','generating','submitted']);
  let parentOrigin, taskId, statusTool, taskArgs, snapshot, timer, timeout, request, sequence = 1, remaining = 90, disposed = false;
  let hostCapabilities = {};
@@ -159,38 +162,74 @@ p{margin:4px 0}#status:empty{display:none}
      });
    },
  };
+ const details = resultView({{webOrigin}},safe,downloadHost);
+ const gallery = createResultGallery(media, details, safe, downloadHost, active);
+ const context = document.getElementById('context'), receipt = document.getElementById('receipt');
  function clearRequest() {
    clearTimeout(timeout);
    request = undefined;
-   refresh.disabled = false;
+   if (studioRefresh) studioRefresh.disabled = false;
  }
  function paused() {
    clearRequest();
+   if (disposed || !active.has(snapshot?.status)) return;
+   if (statusTool === 'show_quick_result') {
+     status.textContent = polling.message(++readFailures);
+     polling.schedule(readFailures);
+     return;
+   }
    status.setAttribute('aria-busy','false');
-   refresh.hidden=false;
+   showStudioRefresh();
    status.textContent = 'Automatic updates are unavailable. Refresh to check progress.';
  }
- async function poll() {
+ async function poll(recover = false) {
+   // Invalidate any dropped read before catching up. Responses carry unique IDs.
+   if (recover && statusTool === 'show_quick_result') clearRequest();
    if (disposed || request || !taskId || !active.has(snapshot?.status)) return;
    clearTimeout(timer);
+   if (statusTool === 'show_quick_result' && !hostCapabilities.serverTools && !window.openai?.callTool) {
+     paused();
+     return;
+   }
    request = ++sequence;
-   refresh.disabled = true;
+   if (studioRefresh) studioRefresh.disabled = true;
    timeout = setTimeout(paused, 15000);
    if (!hostCapabilities.serverTools && window.openai?.callTool) {
      const id = request;
      try {
        const value = await window.openai.callTool(statusTool, taskArgs);
        if (disposed || request !== id) return;
-       clearRequest();
-       if (value.isError || value.structuredContent?.task_id !== taskId) paused();
-       else render(value, true);
+       acceptPoll(value);
      } catch { if (request===id && !disposed) paused(); }
    } else send({id:request,method:'tools/call',params:{name:statusTool,arguments:taskArgs}});
  }
- refresh.addEventListener('click',()=>{remaining=90;poll();});
+ function acceptPoll(value) {
+   const data = value?.structuredContent;
+   if (value?.isError || data?.task_id !== taskId ||
+       (statusTool === 'show_quick_result' &&
+        (data.status_tool !== statusTool || data.kind !== taskArgs.media_type || !data.status || ['unknown','unavailable'].includes(data.status)))) {
+     paused();
+     return;
+   }
+   clearRequest();
+   render(value, true);
+ }
+ // Marketing and Recast share this template and keep their manual fallback.
+ function showStudioRefresh() {
+   if (!studioRefresh) {
+     studioRefresh = document.createElement('button');
+     studioRefresh.textContent = 'Refresh status';
+     studioRefresh.addEventListener('click',()=>{remaining=90;poll();});
+     document.body.append(studioRefresh);
+   }
+   studioRefresh.hidden=false;
+ }
  function dispose() {
    disposed = true;
+   polling.stop();
+   gallery.dispose();
    loaderObserver.disconnect();
+   sizeObserver?.disconnect();
    clearTimeout(timer);
    clearRequest();
    for(const entry of hostRequests.values()){
@@ -198,30 +237,34 @@ p{margin:4px 0}#status:empty{display:none}
      entry.reject(new Error('Card closed'));
    }
    hostRequests.clear();
-   document.querySelectorAll('video').forEach(v=>v.pause());
+   document.querySelectorAll('video,audio').forEach(v=>v.pause());
  }
- window.addEventListener('pagehide',dispose);
+ window.addEventListener('pagehide',event=>{if(!event.persisted || statusTool !== 'show_quick_result')dispose();});
 
  function send(message) { parentWindow.postMessage({jsonrpc:'2.0',...message},parentOrigin && parentOrigin !== 'null' ? parentOrigin : '*'); }
  function safe(value) { try { const url=new URL(value);return origins.includes(url.origin) && !url.username && !url.password; } catch { return false; } }
  function render(result, fromPoll = false) {
-   const data=result?.structuredContent;
+   let data=resultForCard(result?.structuredContent, result?._meta);
    if (disposed) return;
    if (!data) {
      if (!snapshot) status.textContent='Could not load the task result.';
      return;
    }
    if (taskId && taskId !== data.task_id) return;
-   const sourceTool = data.status_tool ?? (data.share_url && /^sdtask_/.test(data.task_id) ? 'open_marketing_result' : data.project_url && data.task_id === data.id ? 'open_recast_result' : undefined);
-   const quick = sourceTool === 'open_quick_result' && ['video','image'].includes(data.kind);
-   if (!taskId && (quick || ['open_marketing_result','open_recast_result'].includes(sourceTool)) && typeof data.task_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(data.task_id)) {
+   // A saved receipt can outlive the tool name. Keep the read-only allowlist
+   // below and poll only the current tool, including after a card is reopened.
+   if (data.status_tool === 'open_quick_result') data = {...data, status_tool:'show_quick_result'};
+   if (data.status_tool === 'open_recast_result') data = {...data, status_tool:'show_recast_result'};
+   const sourceTool = data.status_tool ?? (data.share_url && /^sdtask_/.test(data.task_id) ? 'open_marketing_result' : data.project_url && data.task_id === data.id ? 'show_recast_result' : undefined);
+   const quick = sourceTool === 'show_quick_result' && ['video','image','audio'].includes(data.kind);
+   if (taskId && (sourceTool !== statusTool || (taskArgs.media_type && taskArgs.media_type !== data.kind))) return;
+   if (!taskId && (quick || ['open_marketing_result','show_recast_result'].includes(sourceTool)) && typeof data.task_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(data.task_id)) {
      taskId=data.task_id; statusTool=sourceTool;
      taskArgs=quick ? {task_id:taskId,media_type:data.kind} : {task_id:taskId};
-     document.querySelector('section').classList.add('generation-panel');
-     document.getElementById('studio-name').textContent = quick ? 'Quick Generator' : sourceTool === 'open_recast_result' ? 'Recast / Video generation' : 'Marketing / Ad generation';
-     document.getElementById('studio-heading').hidden = false;
+     if(!quick) document.querySelector('section').classList.add('generation-panel');
    }
-   if (!taskId && active.has(data.status)) {
+   if (quick && ['unknown','unavailable'].includes(data.status)) data = {...data, status:'submitted'};
+   if (!taskId && (quick || active.has(data.status))) {
      status.setAttribute('aria-busy','false');
      status.textContent='Could not identify this task. Reopen its result using the original task ID.';
      return;
@@ -230,56 +273,88 @@ p{margin:4px 0}#status:empty{display:none}
    const raw = data.result?.target_url;
    const candidates = [...(Array.isArray(data.urls) ? data.urls : []), ...(taskId ? (Array.isArray(raw) ? raw : [raw]) : [])];
    const urls = [...new Set(candidates.filter(safe))];
-   const signature = JSON.stringify([data.status,urls,data.error,data.poster]);
+   const signature = JSON.stringify(data);
    if (snapshot?.signature===signature && !fromPoll) return;
    const changed = snapshot?.signature!==signature;
+   const refreshing = readFailures > 0 || (studioRefresh && !studioRefresh.hidden) || !remaining;
+   readFailures = 0;
    snapshot={status:data.status,signature};
    clearTimeout(timer);
    const waiting = active.has(data.status);
-   status.setAttribute('aria-busy',String(waiting && !!taskId && remaining>0));
-   refresh.hidden=true;
-   if (waiting && taskId && remaining===0) refresh.hidden=false;
-   if (waiting && taskId && !request && remaining>0) {
+   status.setAttribute('aria-busy',String(!quick && waiting && !!taskId && remaining>0));
+   if (studioRefresh) studioRefresh.hidden=true;
+   if (waiting && taskId && remaining===0 && !quick) showStudioRefresh();
+   if (quick) {
+     if (!waiting) polling.stop();
+     else if (taskId && !request) polling.schedule(0);
+   } else if (waiting && taskId && !request && remaining>0) {
      timer=setTimeout(()=>{remaining--;poll();},5000);
    }
    if (!waiting) clearRequest();
-   if (!changed && !waiting) return;
-   media.replaceChildren();
-   if (data.status !== 'succeeded') {
-     const label = {pending:'Queued',queued:'Queued',failed:'Generation failed',cancelled:'Canceled',canceled:'Canceled'};
-     const currentLabel = waiting && taskId ? 'Generating' : label[data.status];
-     status.textContent=data.error || currentLabel || ('Task status · '+data.status);
+   if (quick && taskId) {
+     status.textContent = '';
+     if (changed) gallery.single(data);
      return;
    }
-   status.textContent=urls.length ? 'Generation complete' : 'Generation complete. No media preview is available.';
+   if (!changed && !refreshing) return;
+   media.replaceChildren();
+   context.replaceChildren();
+   receipt.replaceChildren();
+   if(data.status !== 'succeeded' || !urls.length){
+     context.append(details.metadata(data));
+     const billing = details.credits(data);
+     if (billing) {
+       const cost=document.createElement('p');
+       cost.className='result-billing';
+       cost.textContent=billing;
+       receipt.append(cost);
+     }
+     receipt.append(details.record(data));
+   }
+   if (data.status !== 'succeeded') {
+     const label = {pending:'Queued',queued:'Queued',failed:'Generation failed',cancelled:'Canceled',canceled:'Canceled'};
+     const currentLabel = waiting && taskId ? (label[data.status] || 'In progress') : label[data.status];
+     status.textContent=[currentLabel || ('Task status · '+data.status),waiting && data.current_stage !== data.status && data.current_stage,data.error].filter(Boolean).join(' · ');
+     return;
+   }
+   status.textContent=urls.length ? '' : 'Generation complete. No media preview is available.';
    urls.forEach((url,i)=>{
-     const isVideo=data.kind==='video',figure=document.createElement('figure'), tag=document.createElement(isVideo?'video':'img');
-     const title=(isVideo?'Video':'Image')+' '+(i+1);
-     if(isVideo){tag.controls=true;tag.playsInline=true;tag.preload='metadata';if(safe(data.poster)) tag.poster=data.poster;}
+     const isVideo=data.kind==='video', isAudio=data.kind==='audio',figure=document.createElement('figure'), tag=document.createElement(isVideo?'video':isAudio?'audio':'img');
+     const title=(isVideo?'Video':isAudio?'Audio':'Image')+' '+(i+1);
+     if(isVideo || isAudio){tag.controls=true;tag.playsInline=true;tag.preload='metadata';tag.setAttribute('aria-label',title);if(isVideo && safe(data.poster)) tag.poster=data.poster;}
      else {tag.alt=title;tag.loading=i===0?'eager':'lazy';}
-     tag.addEventListener('error',()=>{tag.hidden=true;const msg=document.createElement('p');msg.textContent='Preview unavailable.';tag.replaceWith(msg);});
-     tag.src=url;
-     const renewal=statusTool==='open_marketing_result' && data.media_variant==='original' ? {
+     const renewal=(statusTool==='open_marketing_result' && data.media_variant==='original') ? {
        expiresAt:data.media_expires_at,
        async read() {
-         const result=!hostCapabilities.serverTools && window.openai?.callTool
-           ? await window.openai.callTool(statusTool,taskArgs)
-           : await downloadHost.call('tools/call',{name:statusTool,arguments:taskArgs});
+         const result=await (!hostCapabilities.serverTools && window.openai?.callTool
+           ? window.openai.callTool(statusTool,taskArgs)
+           : downloadHost.call('tools/call',{name:statusTool,arguments:taskArgs}));
          const fresh=result?.structuredContent;
-         if(result?.isError || fresh?.task_id!==taskId || fresh.status!=='succeeded' || fresh.media_variant!=='original' || !safe(fresh.urls?.[i])) throw new Error('Could not renew download');
-         return {url:fresh.urls[i],expiresAt:fresh.media_expires_at};
+         if(disposed || result?.isError || fresh?.task_id!==taskId || fresh.status!=='succeeded' || fresh.media_variant!=='original' || !safe(fresh.urls?.[i])) throw new Error('Could not renew download');
+         return {url:fresh.urls[i],expiresAt:fresh.media_expires_at,poster:fresh.poster};
        },
      } : undefined;
-     const download=typeof SoldyDownload!=='undefined'&&SoldyDownload.control(url,isVideo?'video':'image',i,data.task_id,downloadHost,renewal);
-     figure.append(tag);
-     if(download) figure.append(download);
+     tag.addEventListener('error',() => {
+       if (disposed || snapshot?.signature !== signature) return;
+       tag.hidden=true;const msg=document.createElement('p');msg.textContent='Preview unavailable.'; panel.replaceChildren(details.metadata(data),msg);
+     });
+     tag.src=url;
+     const download=typeof SoldyDownload!=='undefined'&&SoldyDownload.control(url,data.kind,i,data.task_id,downloadHost,renewal);
+     const panel=details.present(figure,data,tag,download,i);
      media.append(figure);
    });
  }
  window.addEventListener('message',event=>{
    if(event.source!==parentWindow || (parentOrigin && event.origin!==parentOrigin)) return;
    const m=event.data;if(!m || m.jsonrpc!=='2.0') return;
-   if(m.id===1 && m.result){parentOrigin=event.origin;hostCapabilities=m.result.hostCapabilities||{};send({method:'ui/notifications/initialized',params:{}});new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:document.body.scrollHeight}})).observe(document.body);}
+   if(disposed) return;
+   if(m.id===1 && m.result && !sizeObserver){
+     parentOrigin=event.origin;
+     hostCapabilities=m.result.hostCapabilities||{};
+     send({method:'ui/notifications/initialized',params:{}});
+     sizeObserver=new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{height:document.body.scrollHeight}}));
+     sizeObserver.observe(document.body);
+   }
    const entry=hostRequests.get(m.id);
    if(entry){
      clearTimeout(entry.timer);
@@ -289,15 +364,22 @@ p{margin:4px 0}#status:empty{display:none}
      return;
    }
    if(request && m.id===request){
-     clearRequest();
-     if(m.error || m.result?.isError || m.result?.structuredContent?.task_id!==taskId) paused();
-     else render(m.result,true);
+     acceptPoll(m.error ? undefined : m.result);
    }
-   if(m.method==='ui/notifications/tool-result')render(m.params);
+   if(m.method==='ui/notifications/tool-result'){
+     if(statusTool==='show_quick_result' && m.params?.isError)return;
+     render(m.params);
+   }
    if(m.method==='ui/resource-teardown'){dispose();send({id:m.id,result:{}});}
  });
- if(window.openai?.toolOutput)render({structuredContent:window.openai.toolOutput});
- window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.toolOutput)render({structuredContent:e.detail.globals.toolOutput});});
+ function renderNative(globals) {
+   if (globals?.toolOutput) render({
+     structuredContent: globals.toolOutput,
+     _meta: globals.toolResponseMetadata ?? window.openai?.toolResponseMetadata,
+   });
+ }
+ renderNative(window.openai);
+ window.addEventListener('openai:set_globals',e=>renderNative(e.detail?.globals));
  send({id:1,method:'ui/initialize',params:{appInfo:{name:'Soldy results',version:'1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}});
 })();
 </script></body></html>
