@@ -54,6 +54,8 @@ export function modelDescription(model: QuickModel, intent?: ImageIntent) {
   switch (model.id) {
     case defaultVideo:
     case "seedance-2.5-flash":
+    case "seedance-2.6":
+    case "seedance-2.6-flash":
       if (modes.includes("video_edit") && modes.includes("video_extend"))
         return control("draft")
           ? "Video generation, editing and extension with optional draft previews."

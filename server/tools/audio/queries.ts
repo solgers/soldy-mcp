@@ -31,6 +31,7 @@ const catalog = z.object({
       ...pricing,
       max_text_chars: z.number().int().positive(),
       credits_per_1k_chars: credits,
+      credits_per_minute: credits.optional(),
       languages: strings,
       speed: range.optional(),
       can_use_clones: z.boolean(),
@@ -161,7 +162,13 @@ export async function availableAudioSlots(
 }
 
 export async function readCatalog(client: SoldyAPIClient, workspace: string) {
-  return catalog.parse((await read(client, workspace, "catalog")).data);
+  const parsed = catalog.parse((await read(client, workspace, "catalog")).data);
+  // A model billed per minute of audio (Seed Audio's several-voice scripts)
+  // cannot be quoted by characters, and MCP sends no scripts.
+  return {
+    ...parsed,
+    speech_models: parsed.speech_models.filter((m) => !m.credits_per_minute),
+  };
 }
 
 export async function readPresets(
