@@ -122,7 +122,7 @@
       });
     }
     // An MCP-only host may remount this iframe after a tool call.
-    // Keep editable state and the accepted task ID isolated by the original view.
+    // Keep editable state and the accepted job ID isolated by the original view.
     try {
       sessionStorage.setItem(
         "soldy:marketing:" + entryViewId,
@@ -131,8 +131,8 @@
           soldyStudio: {
             view_id: current.view_id,
             configuration,
-            ...(current.task?.task_id
-              ? { task: { task_id: current.task.task_id } }
+            ...(current.task?.job_id
+              ? { task: { job_id: current.task.job_id } }
               : {}),
           },
         }),
@@ -587,6 +587,8 @@
     renderModelPicker();
     updateHook();
     drawMaterials();
+    // Read pre-upgrade widget state once. Persist only the current receipt.
+    const savedJob = saved?.task?.job_id ?? saved?.task?.task_id;
     controller = StudioUI.generation({
       form,
       status,
@@ -595,9 +597,7 @@
       followUp: StudioUI.taskFollowUp(rpc, () =>
         Boolean(capabilities.message?.text),
       ),
-      initialTask: saved?.task?.task_id
-        ? { task_id: saved.task.task_id }
-        : undefined,
+      initialTask: savedJob ? { job_id: savedJob } : undefined,
       callTool: tool,
       canGenerate: () => next.can_generate && canCall(),
       validate: () => {

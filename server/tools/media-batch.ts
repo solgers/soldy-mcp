@@ -10,11 +10,20 @@ import {
 } from "../api/client.js";
 import { formatApiError, insufficientCreditsResult } from "../api/errors.js";
 import { submitAudio } from "./audio/generation.js";
+import { audioBatchFields, audioItem, indexedAudio } from "./audio/input.js";
 import { audioTask, availableAudioSlots } from "./audio/queries.js";
 import { batchAudioRequest } from "./audio/quote.js";
 import { confirmedBilling, reply } from "./media-common.js";
-import { batchQuickItem, quoteBatch, videoRequest } from "./media-quote.js";
+import {
+  batchFields,
+  batchQuickItem,
+  quoteBatch,
+  videoRequest,
+} from "./media-quote.js";
 import { billingChoice, quickOperations } from "./quick.js";
+import { type QuickModel, quickModels } from "./quick-models.js";
+
+import { indexedRequest } from "./visual-input.js";
 
 const approval = {
   billing: confirmedBilling.describe(
@@ -28,8 +37,11 @@ const quickBatch = z.strictObject({
   requests: z.array(batchQuickItem).min(1).max(6),
   ...approval,
 });
+const visualBatch = quickBatch.extend({
+  requests: z.array(indexedRequest).min(1).max(6),
+});
 const audioBatch = z.strictObject({
-  requests: z.array(batchAudioRequest).min(1).max(6),
+  requests: z.array(audioItem).min(1).max(6),
   ...approval,
 });
 const annotations = {
@@ -74,7 +86,7 @@ async function sendItem({ send, kind }: Prepared, index: number) {
     return {
       index,
       status: "submitted",
-      task_id: result.data.id,
+      job_id: result.data.id,
       task_status: result.data.status,
     };
   } catch (error) {
@@ -111,9 +123,10 @@ async function submitBatch(
   strictImages: boolean,
   signal: AbortSignal,
   count = 1,
+  registry?: QuickModel[],
 ) {
   const client = await connection.forBatch();
-  const quote = await quoteBatch(client, media_type, requests, count);
+  const quote = await quoteBatch(client, media_type, requests, count, registry);
   if (
     quote.billing.workspace_id !== billing.workspace_id ||
     quote.billing.quote_id !== billing.quote_id
@@ -139,9 +152,10 @@ async function submitBatch(
     const request = requests[item.index];
     if (!request) throw new Error("Missing request for batch quote item.");
     if (media_type === "audio" && "kind" in request && "kind" in item) {
+      const { index, ...native } = request;
       prepared.push({
-        kind: request.kind,
-        send: () => submitAudio(client, request, billing.workspace_id),
+        kind: native.kind,
+        send: () => submitAudio(client, native, billing.workspace_id),
       });
       continue;
     }
@@ -160,6 +174,7 @@ async function submitBatch(
       billingChoice.unwrap().parse(item.billing),
       media_type === "image" && strictImages ? randomUUID() : undefined,
       { workspace_id: billing.workspace_id },
+      registry,
     );
     prepared.push({ send });
   }
@@ -169,7 +184,7 @@ async function submitBatch(
     Receipt | { index: number; status: "not_submitted"; error: string }
   > = [];
   // Check the same org/user counter that admission enforces. Never retry a
-  // submitted POST. Bound the wait so the client still gets its task IDs.
+  // submitted POST. Bound the wait so the client still gets its job IDs.
   const wait =
     media_type === "audio"
       ? AbortSignal.any([signal, AbortSignal.timeout(20_000)])
@@ -226,12 +241,25 @@ async function submitBatch(
       items.push({ index, status: "not_submitted", error: stopped });
     }
   }
+  // Submission uses array positions. Restore caller IDs even for failures and skipped items.
+  if (count === 1)
+    for (const item of items) {
+      const request = requests[item.index];
+      if (request && "index" in request && request.index !== undefined)
+        item.index = request.index;
+    }
+  const jobs = items.flatMap((item) =>
+    "job_id" in item && item.job_id
+      ? [{ index: item.index, job_id: item.job_id }]
+      : [],
+  );
   return reply({
     media_type,
     workspace_id: billing.workspace_id,
     ...(count > 1 && { count }),
     items,
-    submitted_count: items.filter((i) => i.status === "submitted").length,
+    jobs,
+    submitted_count: jobs.length,
     failed_count: items.filter((i) => i.status === "submission_failed").length,
     not_submitted_count: items.filter((i) => i.status === "not_submitted")
       .length,
@@ -245,39 +273,70 @@ export function registerMediaBatches(
   strictImages: boolean,
 ) {
   const instructions =
-    "Use 1-6 complete requests in the same order and the top-level billing from get_quote. Submit once after approval of all inputs and the estimate. Each entry can spend credits, including repeated entries. Keep each task ID and check unknown outcomes before retrying. Get fresh approval for not_submitted entries. No card opens on submission. Use jobs_wait for accepted IDs. Once no tasks remain active and at least one is terminal, call show_batch_results once with all accepted IDs in request order, including failed and unresolved tasks.";
+    "Use 1-6 complete requests in the same order and the top-level billing from get_quote. Submit once after approval of all inputs and the estimate. Each entry can spend credits, including repeated entries. Keep each job ID and check unknown outcomes before retrying. Get fresh approval for not_submitted entries. No card opens on submission. Pass the returned jobs array directly to jobs_wait when nonempty. Once no tasks remain active and at least one is terminal, call show_generation_by_ids once with the original indexed jobs, including failed and unresolved tasks. Combine media types using unique indices, up to 24 per gallery.";
   server.registerTool(
     "create_image_batch",
     {
       title: "Generate a batch of images",
-      description: `Generate one image per Quick request. ${instructions}`,
-      inputSchema: quickBatch,
+      description: `Generate one image per Quick request. Each entry must be {index, params} with a unique stable index. ${instructions}`,
+      inputSchema: visualBatch,
       annotations,
     },
-    (args, { signal }) =>
-      submitBatch(client, "image", args, strictImages, signal),
+    async (args, { signal }) => {
+      const registry = await quickModels(client, "image");
+      return submitBatch(
+        client,
+        "image",
+        { ...args, requests: batchFields("image", args.requests, registry) },
+        strictImages,
+        signal,
+        1,
+        registry,
+      );
+    },
   );
   server.registerTool(
     "create_video_batch",
     {
       title: "Generate a batch of videos",
-      description: `Generate one video per Quick request. ${instructions}`,
-      inputSchema: quickBatch,
+      description: `Generate one video per Quick request. Each entry must be {index, params} with a unique stable index. ${instructions}`,
+      inputSchema: visualBatch,
       annotations,
     },
-    (args, { signal }) =>
-      submitBatch(client, "video", args, strictImages, signal),
+    async (args, { signal }) => {
+      const registry = await quickModels(client, "video");
+      return submitBatch(
+        client,
+        "video",
+        { ...args, requests: batchFields("video", args.requests, registry) },
+        strictImages,
+        signal,
+        1,
+        registry,
+      );
+    },
   );
   server.registerTool(
     "create_audio_batch",
     {
       title: "Generate a batch of recordings",
-      description: `Generate speech or change voices. Clone voices individually with create_audio. ${instructions}`,
-      inputSchema: audioBatch,
+      description: `Generate speech or change voices. Use {index, params} with unique indices. Clone voices individually with create_audio. ${instructions}`,
+      inputSchema: audioBatch.extend({
+        requests: z
+          .array(z.union([indexedAudio, batchAudioRequest]))
+          .min(1)
+          .max(6),
+      }),
       annotations,
     },
     (args, { signal }) =>
-      submitBatch(client, "audio", args, strictImages, signal),
+      submitBatch(
+        client,
+        "audio",
+        { ...args, requests: audioBatchFields(args.requests) },
+        strictImages,
+        signal,
+      ),
   );
 
   return function submitCopies(
@@ -287,6 +346,7 @@ export function registerMediaBatches(
     billing: unknown,
     confirmed: boolean | undefined,
     signal: AbortSignal,
+    registry?: QuickModel[],
   ) {
     const args =
       media === "audio"
@@ -296,7 +356,15 @@ export function registerMediaBatches(
             billing,
             confirmed,
           });
-    return submitBatch(client, media, args, strictImages, signal, count);
+    return submitBatch(
+      client,
+      media,
+      args,
+      strictImages,
+      signal,
+      count,
+      registry,
+    );
   };
 }
 

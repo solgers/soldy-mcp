@@ -3,6 +3,7 @@ import type { SoldyAPIClient } from "../api/client.js";
 import { publicMediaUrl, referenceImages } from "../ui/results.js";
 import { audioTaskId, readAudioPreview } from "./audio/queries.js";
 import type { GenerationTask } from "./quick.js";
+import { publicMode } from "./visual-input.js";
 
 // Some video providers leave the reservation in charged_cost after settling
 // credit_cost. Never label a pending reservation as the final charge.
@@ -13,7 +14,7 @@ export function quickDetails(task: GenerationTask) {
   const resolution = task.resolution || task.image_size;
   return {
     ...(task.model && { model: task.model }),
-    ...(task.mode && { mode: task.mode }),
+    ...(task.mode && { mode: publicMode(task.mode) }),
     ...(resolution && { resolution }),
     ...(task.ratio && { ratio: task.ratio }),
     ...(task.duration && { duration: task.duration }),
@@ -85,12 +86,11 @@ export async function audioResult(
   if (url) content.push({ type: "resource_link", uri: url, name: "Audio 1" });
   return {
     content,
-    ...(url &&
-      text && { _meta: { "soldy/speechText": { task_id: id, text } } }),
+    ...(url && text && { _meta: { "soldy/speechText": { job_id: id, text } } }),
     structuredContent: {
       ...details,
       kind: "audio",
-      task_id: id,
+      job_id: id,
       status_tool: "show_quick_result",
       status: task.status,
       urls: url ? [url] : [],

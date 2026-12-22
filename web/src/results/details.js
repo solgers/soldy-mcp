@@ -137,7 +137,7 @@ function resultView(webOrigin, safe, host) {
     row("Version", label(data.media_variant));
     if (data.created_at && Number.isFinite(Date.parse(data.created_at)))
       row("Created", new Date(data.created_at).toLocaleString());
-    row("Task ID", text(data.task_id));
+    row("Job ID", text(data.job_id));
     row("Template ID", text(data.marketing_template_id));
     more.append(list);
     return more;
@@ -175,7 +175,7 @@ function resultView(webOrigin, safe, host) {
     }
     const selection = {
       selected_result: {
-        task_id: data.task_id,
+        job_id: data.job_id,
         status_tool: data.status_tool || "show_quick_result",
         media_type: data.kind,
         preview_index: previewIndex,
@@ -194,7 +194,7 @@ function resultView(webOrigin, safe, host) {
           prompt,
         );
       } catch {
-        note.textContent = `Use task ${data.task_id}, preview ${previewIndex + 1} in chat.`;
+        note.textContent = `Use task ${data.job_id}, preview ${previewIndex + 1} in chat.`;
       } finally {
         button.disabled = false;
       }
@@ -212,7 +212,7 @@ function resultView(webOrigin, safe, host) {
         },
         true,
       );
-      if (data.task_id) bar.append(...reference(data, index));
+      if (data.job_id) bar.append(...reference(data, index));
       if (download) {
         download.title = `Download ${data.kind}`;
         download.append(icon("download"));
@@ -222,7 +222,7 @@ function resultView(webOrigin, safe, host) {
     }
     const bar = el("div", "result-actions");
     if (download) bar.append(download);
-    if (data.task_id) bar.append(...reference(data, index));
+    if (data.job_id) bar.append(...reference(data, index));
     const cost = credits(data);
     if (cost) bar.append(el("span", "result-cost", cost));
     const link = data.share_url || data.project_url;
@@ -317,7 +317,7 @@ function resultView(webOrigin, safe, host) {
       };
       row.append(toggle, full);
     }
-    if (!audio && data.task_id)
+    if (!audio && data.job_id)
       row.append(...reference(data, index, "Use as reference"));
     if (download) row.append(download);
     return row;

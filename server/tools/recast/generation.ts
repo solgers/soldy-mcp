@@ -513,7 +513,8 @@ export function registerRecastGeneration(
         });
       if (response.code !== 0 && response.msg_code === "INSUFFICIENT_CREDITS")
         return insufficientCreditsResult();
-      return result(data(response, accepted));
+      const { task_id, ...receipt } = data(response, accepted);
+      return result({ ...receipt, job_id: task_id });
     },
   );
   server.registerTool(
@@ -521,7 +522,7 @@ export function registerRecastGeneration(
     {
       description:
         "Open the Recast result card for progress, preview or download. The card updates its own progress. For an explicit text-only request use get_studio_generation_status.",
-      inputSchema: { task_id: id },
+      inputSchema: { job_id: id },
       annotations: {
         readOnlyHint: true,
         openWorldHint: false,
@@ -533,7 +534,7 @@ export function registerRecastGeneration(
         ui: { ...appAndModel.ui, ...resultTemplate.ui },
       },
     },
-    ({ task_id }) => readRecastGeneration(client, webUrl, task_id),
+    ({ job_id }) => readRecastGeneration(client, webUrl, job_id),
   );
 }
 
@@ -561,7 +562,12 @@ export async function readRecastGeneration(
   webUrl: string,
   task_id: string,
 ) {
-  const { template, user_request, ...t } = data(
+  const {
+    id: job_id,
+    template,
+    user_request,
+    ...t
+  } = data(
     await client.get(`/public/recast/tasks/${task_id}`),
     z.object({
       id,
@@ -596,7 +602,7 @@ export async function readRecastGeneration(
     prompt: user_input,
     template_name: template?.name,
     ...(references.length && { references }),
-    task_id: t.id,
+    job_id,
     project_url: new URL(`/app/recast-studio/projects/${t.project_id}`, webUrl)
       .href,
     ...t,

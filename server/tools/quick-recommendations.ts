@@ -123,6 +123,13 @@ export function modelPurpose(
   mask: boolean | undefined,
 ) {
   const modes = model.modes ?? [];
+  const published = model.purpose?.trim();
+  if (
+    model.id === "magi-2" &&
+    !controls(model).some((p) => p.key === "generate_audio")
+  )
+    return undefined;
+  if (published) return published;
   switch (model.id) {
     case "nano-banana-3": {
       const high = intent !== "masked_edit" && highestTier(model) >= 4;
@@ -155,11 +162,7 @@ export function modelPurpose(
         return "Choose for short 4K shots when output resolution is the priority.";
       break;
     case "magi-2":
-      if (controls(model).some((p) => p.key === "generate_audio"))
-        return "Choose when the scene needs sound generated alongside the action.";
-      break;
-    default:
-      return model.purpose?.trim() || undefined;
+      return "Choose when the scene needs sound generated alongside the action.";
   }
 }
 

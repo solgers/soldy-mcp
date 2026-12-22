@@ -1,7 +1,37 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { publicMode } from "./visual-input.js";
 
-// Only these task states can reach the gallery and the text wait receipt.
+// Public generation receipts can be passed directly to jobs_wait.
+export function jobReceipt(job_id?: string) {
+  return { job_id, jobs: job_id ? [{ index: 0, job_id }] : [] };
+}
+
+export function jobRecord<T extends { id?: string }>({ id, ...fields }: T) {
+  if (
+    "model" in fields &&
+    typeof fields.model === "string" &&
+    "mode" in fields &&
+    typeof fields.mode === "string"
+  )
+    return {
+      ...fields,
+      job_id: id,
+      mode: publicMode(fields.mode),
+    };
+  return { ...fields, job_id: id };
+}
+
+export function jobMediaType(
+  id: unknown,
+): "image" | "video" | "audio" | undefined {
+  if (typeof id !== "string") return;
+  if (id.startsWith("imgtask_")) return "image";
+  if (id.startsWith("vidtask_")) return "video";
+  if (id.startsWith("audiotask_")) return "audio";
+}
+
+// Only these task states can reach the gallery.
 export const mediaTaskStatus = z
   .enum([
     "succeeded",
@@ -36,9 +66,7 @@ export const outputCount = z
 
 export function checkQuantityFields(parameters?: Record<string, unknown>) {
   if (parameters && ("count" in parameters || "num_images" in parameters))
-    throw new Error(
-      "Use only top-level count. Each batch item has one output.",
-    );
+    throw new Error("Use only params.count. Each batch item has one output.");
 }
 
 export const readOnly = {

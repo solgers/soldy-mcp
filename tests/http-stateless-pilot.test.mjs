@@ -13,6 +13,7 @@ import {
 } from "./fixtures/stateless-api.mjs";
 import {
   fixtureState,
+  mcpRequest,
   readRecast,
   verifyGenerationReplay,
   verifyWorkflow,
@@ -115,7 +116,97 @@ test(
       "old instance must still be processing the held request",
     );
     await fetch(`${fixture}/fixture/release`, { method: "POST" });
-    assert.equal((await draining).structuredContent.task_id, "task_pilot_held");
+    assert.equal((await draining).structuredContent.job_id, "task_pilot_held");
+    assert.equal((await first.closed)[0], 0);
+  },
+);
+
+test(
+  "a rolling replacement refreshes connected tools across stateless replicas",
+  { timeout: 20_000 },
+  async (t) => {
+    const mock = createFixture();
+    const fixture = `http://127.0.0.1:${await bind(mock)}`;
+    t.after(() => {
+      mock.close();
+      mock.closeAllConnections();
+    });
+    const first = await startMcp(t, fixture);
+    const second = await startMcp(t, fixture);
+    let current = first.base;
+    const headers = { Authorization: `Bearer ${subjectToken}` };
+    const updates = [];
+    const clients = [];
+    for (const name of ["codex-mcp-client", "claude-code"]) {
+      let subscribed = false;
+      const transport = new StreamableHTTPClientTransport(
+        new URL(`${current}/mcp`),
+        {
+          requestInit: { headers },
+          fetch: async (url, init) => {
+            const response = await fetch(
+              new URL(new URL(url).pathname, current),
+              init,
+            );
+            if (init.method === "GET") subscribed = response.ok;
+            return response;
+          },
+        },
+      );
+      const client = new Client(
+        { name, version: "1" },
+        {
+          listChanged: {
+            tools: {
+              autoRefresh: true,
+              debounceMs: 0,
+              onChanged: (error, tools) => updates.push({ name, error, tools }),
+            },
+          },
+        },
+      );
+      t.after(() => client.close());
+      await client.connect(transport);
+      await waitFor(() => subscribed);
+      assert.equal(client.getServerCapabilities().tools.listChanged, true);
+      assert.equal(Boolean(transport.sessionId), name === "codex-mcp-client");
+      await client.listTools();
+      clients.push(transport);
+    }
+    assert.equal(updates.length, 0);
+    const id = clients[0].sessionId;
+    const tampered = await mcpRequest(
+      second.base,
+      { id: 21, method: "tools/list" },
+      {
+        "Mcp-Session-Id": id.slice(0, -1) + (id.endsWith("a") ? "b" : "a"),
+      },
+    );
+    assert.equal(tampered.status, 404);
+    await tampered.text();
+    const stream = await fetch(`${second.base}/mcp`, {
+      headers: { Accept: "text/event-stream", "Mcp-Session-Id": id },
+    });
+    assert.equal(stream.status, 401);
+    await stream.text();
+    current = second.base;
+    assert(first.child.kill("SIGUSR2"));
+    await waitFor(() => updates.length >= 2);
+    assert.deepEqual(updates.map((u) => u.name).sort(), [
+      "claude-code",
+      "codex-mcp-client",
+    ]);
+    for (const update of updates) {
+      assert.ifError(update.error);
+      assert(update.tools.some((tool) => tool.name === "load_skill"));
+    }
+    const retired = await fetch(`${first.base}/mcp`, {
+      headers: { ...headers, Accept: "text/event-stream" },
+    });
+    assert.equal(retired.status, 503);
+    await retired.text();
+    assert.equal((await fixtureState(fixture)).imageRequests, 0);
+    first.child.kill("SIGTERM");
     assert.equal((await first.closed)[0], 0);
   },
 );
@@ -138,9 +229,17 @@ test("the default stateful client may still submit an image without a request ID
     const accepted = await client.callTool({
       name: "create_image",
       arguments: {
-        model: "gpt-image-2",
-        mode: "text_to_image",
-        prompt: "legacy fixture only",
+        billing: {
+          workspace_id: "ws_pilot",
+          credits: 1,
+          approved_model: "gpt-image-2",
+          use_credits: true,
+        },
+        params: {
+          model: "gpt-image-2",
+          mode: "text_to_image",
+          prompt: "legacy fixture only",
+        },
       },
     });
     assert(!accepted.isError);

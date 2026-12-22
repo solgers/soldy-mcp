@@ -115,34 +115,3 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag -a "${{ needs.check-version.outputs.tag }}" -m "Release @soldy_ai/cli ${{ needs.check-version.outputs.version }}"
           git push origin "${{ needs.check-version.outputs.tag }}"
-
-  retire-legacy:
-    needs: [check-version, publish]
-    if: >-
-      !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.check-version.result == 'success' &&
-      (needs.publish.result == 'success' || needs.check-version.outputs.should_publish == 'false')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          registry-url: "https://registry.npmjs.org"
-      - name: Deprecate the old package once the CLI is available
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$(npm view @soldy_ai/mcp@latest deprecated)" ]]; then
-            exit 0
-          fi
-          for attempt in 1 2 3 4 5; do
-            if [[ "$(npm view @soldy_ai/cli@latest version)" == "$VERSION" ]]; then
-              npm deprecate '@soldy_ai/mcp' 'Use @soldy_ai/cli instead. For local MCP, run npx -y @soldy_ai/cli mcp.'
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::Could not confirm @soldy_ai/cli@$VERSION on npm. The previous package remains available."
-          exit 1

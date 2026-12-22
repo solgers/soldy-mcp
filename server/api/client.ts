@@ -396,7 +396,9 @@ export class SoldyAPIClient {
     const path = "/public/generation-media/display";
     const response = await fetch(`${this.baseUrl}/api/v1${path}?${query}`, {
       headers: await this.headers(),
-      signal: AbortSignal.timeout(20_000),
+      signal: this.batchSignal
+        ? AbortSignal.any([this.batchSignal, AbortSignal.timeout(20_000)])
+        : AbortSignal.timeout(20_000),
     });
     if (!response.ok) return this.httpFailure("GET", path, response);
     return z

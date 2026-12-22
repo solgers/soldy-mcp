@@ -197,7 +197,8 @@ export function registerMarketingGeneration(
       }
       const task = accepted.parse(response.data);
       return result({
-        ...task,
+        job_id: task.task_id,
+        status: task.status,
         share_url: seedanceShareUrl(webUrl, task.task_id),
       });
     },
@@ -207,8 +208,8 @@ export function registerMarketingGeneration(
     {
       title: "Ad generation status",
       description:
-        "Read a Marketing Studio ad task by task_id, including status, input snapshot, credits, result media and share URL. Open this result card for progress, preview or download. For an explicit text-only request use get_studio_generation_status.",
-      inputSchema: { task_id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/) },
+        "Read a Marketing Studio ad task by job_id, including status, input snapshot, credits, result media and share URL. Open this result card for progress, preview or download. For an explicit text-only request use get_studio_generation_status.",
+      inputSchema: { job_id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/) },
       annotations: {
         readOnlyHint: true,
         openWorldHint: false,
@@ -220,7 +221,7 @@ export function registerMarketingGeneration(
         ui: { ...appAndModel.ui, ...resultTemplate.ui },
       },
     },
-    ({ task_id }) => readMarketingGeneration(client, webUrl, task_id),
+    ({ job_id }) => readMarketingGeneration(client, webUrl, job_id),
   );
 }
 
@@ -316,7 +317,7 @@ export async function readMarketingGeneration(
       ...display,
       ...value.structuredContent,
       status_tool: "open_marketing_result",
-      task_id,
+      job_id: task_id,
       share_url: seedanceShareUrl(webUrl, task_id),
     },
   };

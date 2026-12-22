@@ -482,7 +482,7 @@
         return false;
       const key = `${statusTool}:${taskId}`;
       if (notifiedTasks.has(key)) return notifiedTasks.get(key);
-      const text = `Open the Soldy result card for task ${taskId}. Call ${statusTool} once with this task_id. The card tracks progress. Do not wait, poll in chat, or generate again.`;
+      const text = `Open the Soldy result card for task ${taskId}. Call ${statusTool} once with this job_id. The card tracks progress. Do not wait, poll in chat, or generate again.`;
       const delivery = (async () => {
         const delays = [500, 1500, 3000];
         for (let attempt = 0; ; attempt++) {
@@ -592,11 +592,11 @@
       setAction();
       action.disabled = true;
       note.textContent = "";
-      const receipt = `Submitted · ${task.task_id}`;
+      const receipt = `Submitted · ${task.job_id}`;
       status.textContent = receipt;
       void context({ task });
       if (openResult) {
-        Promise.resolve(followUp(tools.status, task.task_id))
+        Promise.resolve(followUp(tools.status, task.job_id))
           .catch(() => false)
           .then((sent) => {
             if (!sent && !disposed && status.textContent === receipt) {
@@ -605,7 +605,7 @@
                 retry.disabled = true;
                 const delivered = await followUp(
                   tools.status,
-                  task.task_id,
+                  task.job_id,
                 ).catch(() => false);
                 if (delivered) status.textContent = receipt;
                 else {
@@ -668,7 +668,7 @@
           await context({ estimate: value });
           return;
         }
-        if (value.task_id) {
+        if (value.job_id) {
           submitted(value, false);
           return;
         }
@@ -803,7 +803,7 @@
           });
           return;
         }
-        if (!task.task_id) throw Error("No task ID was returned");
+        if (!task.job_id) throw Error("No job ID was returned");
         submitted(task, true);
       } catch {
         if (disposed) return;

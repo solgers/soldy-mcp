@@ -74,6 +74,15 @@ try {
   // Ship only the public guide, its references and the local review helper.
   const helper = "skills/soldy/scripts/patch-skill.mjs";
   add(helper, read(helper));
+  // A standalone skill has neither the CLI's dist tree nor node_modules.
+  add(
+    "skills/soldy/scripts/skill-input.mjs",
+    execFileSync(
+      "bun",
+      ["build", "server/tools/skill-input.ts", "--target=node", "--minify"],
+      { cwd: root, maxBuffer: 4 * 1024 * 1024 },
+    ),
+  );
   const guide = read("skills/soldy/SKILL.md");
   add("skills/soldy/SKILL.md", guide);
   const references = new Set(

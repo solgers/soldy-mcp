@@ -61,7 +61,7 @@
       "open_marketing_result",
       "open_marketing_studio",
       "parse_product_url",
-      "show_batch_results",
+      "show_generation_by_ids",
       "show_materials",
       "show_quick_result",
       "show_recast_result",

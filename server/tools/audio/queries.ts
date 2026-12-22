@@ -10,7 +10,8 @@ import {
   renderView,
 } from "../../ui/resources.js";
 import { registerResultResource } from "../../ui/results.js";
-import { readOnly, reply } from "../media-common.js";
+import { jobRecord, readOnly, reply } from "../media-common.js";
+import { audioCatalog } from "./catalog.js";
 
 const strings = z.array(z.string());
 const credits = z.number().int().nonnegative();
@@ -75,6 +76,14 @@ const preset = z.object({
 });
 
 export const voiceId = z.string().regex(/^audiovoice_[A-Za-z0-9_-]{1,64}$/);
+export const voiceQuery = z.strictObject({
+  source: z.enum(["presets", "cloned"]).default("presets"),
+  model: z.string().min(1).max(128).optional(),
+  voice_id: voiceId.optional(),
+  query: z.string().trim().min(1).max(200).optional(),
+  page: z.number().int().positive().optional(),
+  page_size: z.number().int().min(1).max(50).optional(),
+});
 export const audioTaskId = z.string().regex(/^audiotask_[A-Za-z0-9_-]{1,64}$/);
 export const audioTaskKind = z.enum(["speech", "voice_change"]);
 const progress = {
@@ -216,15 +225,8 @@ export function registerAudioVoices(
     {
       title: "List voices",
       description:
-        "Show a voice picker for speech or voice change. Play previews without selecting. Choosing a name continues the pending audio request in chat with the selected ID. Search presets by ID, name, language or style. Use source=cloned to list your voices or check one clone by voice_id.",
-      inputSchema: z.strictObject({
-        source: z.enum(["presets", "cloned"]),
-        model: z.string().min(1).max(128).optional(),
-        voice_id: voiceId.optional(),
-        query: z.string().trim().min(1).max(200).optional(),
-        page: z.number().int().positive().optional(),
-        page_size: z.number().int().min(1).max(50).optional(),
-      }),
+        "Show a voice picker for speech or voice change. Defaults to presets for the live default speech model. Use the returned voice_id and voice_type pair. Play previews without selecting. Choosing a name continues the pending audio request in chat with the selected ID. Search presets by ID, name, language or style. Use source=cloned to list your voices or check one clone by voice_id.",
+      inputSchema: voiceQuery,
       annotations: readOnly,
       _meta: {
         ...appAndModel,
@@ -235,23 +237,33 @@ export function registerAudioVoices(
     async ({ source, model, voice_id, query, page, page_size }) => {
       const workspace = await client.getDefaultWorkspaceId();
       if (source === "cloned") {
+        const withPair = (v: z.infer<typeof clonedVoice>) => ({
+          ...v,
+          voice_id: v.id,
+          voice_type: "element",
+        });
         if (model || query || page || page_size)
           throw new Error(
             "For cloned voices supply only an optional voice_id.",
           );
         if (voice_id)
-          return reply({ voice: await readVoice(client, workspace, voice_id) });
+          return reply({
+            voice: withPair(await readVoice(client, workspace, voice_id)),
+          });
         const response = await read(client, workspace, "cloned-voices");
-        return reply(
-          z
-            .object({
-              voices: z.array(clonedVoice),
-              held: z.number().int(),
-              limit: z.number().int(),
-            })
-            .parse(response.data),
-        );
+        const result = z
+          .object({
+            voices: z.array(clonedVoice),
+            held: z.number().int(),
+            limit: z.number().int(),
+          })
+          .parse(response.data);
+        return reply({ ...result, voices: result.voices.map(withPair) });
       }
+      if (!model && !voice_id)
+        model = audioCatalog(
+          await readCatalog(client, workspace),
+        ).default_model_id;
       if (!model || voice_id)
         throw new Error(
           "For presets supply a model from get_models with media_type=audio and omit voice_id.",
@@ -274,7 +286,9 @@ export function registerAudioVoices(
       const start = ((page ?? 1) - 1) * size;
       return reply({
         model,
-        voices: matches.slice(start, start + size),
+        voices: matches
+          .slice(start, start + size)
+          .map((v) => ({ ...v, voice_id: v.id, voice_type: "preset" })),
         total: matches.length,
         page: page ?? 1,
         page_size: size,
@@ -335,7 +349,7 @@ export async function listAudioTasks(
     ...(cursor && { cursor }),
   });
   return reply({
-    items: z.array(audioTask).parse(result.data),
+    items: z.array(audioTask).parse(result.data).map(jobRecord),
     has_more: result.page?.has_more ?? false,
     next_cursor: result.page?.next_cursor,
   });

@@ -24,7 +24,7 @@ Apply the following rules in order. A visible attachment does not prove that the
 
 - Call `upload_ticket(file_name, file_size)` with the basename and exact byte count. Supported formats are JPG, PNG and WebP (8 MiB), MP4, MOV and WebM (400 MiB), MP3, WAV and OGG (100 MiB).
 - Within 15 minutes, PUT the original bytes once to `parts[0].url` with the returned headers and exact Content-Length. Keep the signed URL out of logs and chat. Never forward credentials, follow redirects or encode the body as multipart or Base64.
-- After a successful PUT, call `upload_complete(upload_id)` in the same workspace. If the response is lost, retry completion with the same ID within one hour. For an uncertain PUT, check completion before sending more bytes. Do not duplicate a pending upload. Reuse the returned material receipt.
+- After a successful PUT, call `upload_complete(upload_id)` in the same workspace. If the response is lost, retry completion with the same ID within one hour. For an uncertain PUT, check completion before sending more bytes. Do not duplicate a pending upload. The ticket's `uploads[0].upload_id` is for confirmation only. Both `upload_complete` and `upload_material` return the saved `media_id`, `type`, `url` and a `reference` object. Use that object or the complete confirmed `results[0]` as `medias[].value` when quoting and generating. Never pass a bare ID or a signed PUT URL.
 
 ## When to switch transfer methods
 

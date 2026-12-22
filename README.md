@@ -26,9 +26,9 @@ On a new natural-language request, `load_skill({})` and `load_skill({"file":"SKI
 
 Only published instructions are returned for the command. Saving another draft leaves that version live. Unpublishing removes it from new reads and keeps the draft. Do not put secrets in published guides. Existing clients must refresh the tool schema once when upgrading from the fixed command list. Subsequent publications require no reconnect.
 
-Attach a `.skill` archive or paste a workflow and ask `/convert-skill`. The assistant previews direct tool-name replacements and reports model compatibility and platform dependencies in chat. Only approved tool names change. The package keeps its original language, prompts and steps without added Studio routes or Soldy runtime rules. With no explicit tool names the source stays untouched. Conversion never runs or uploads the skill.
+Attach a `.skill` archive or paste a workflow and ask `/convert-skill`. The assistant previews direct tool and parameter changes and reports model compatibility and platform dependencies in chat. Only approved changes are applied to a copy. The package keeps its original language, prompts and steps without added Studio routes or Soldy runtime rules. With no explicit tool names the source stays untouched. Conversion never runs or uploads the skill.
 
-Ordinary image, video, audio, product-ad and reference-based requests use general media capabilities. Name a Studio or use its explicit command to enter that Studio workflow.
+Ordinary image, video, audio, product-ad and reference-based requests use general media capabilities. The skill routes new requests to a Studio only for a leading `/marketing`, `/hooks` or `/recast`. These commands do not change which tools the connection exposes.
 
 ## Soldy CLI
 
@@ -148,6 +148,20 @@ the connection in the MCP client so the login page can resume the request.
 New connections should use `/mcp`. Existing clients using `/api/v1/mcp`
 can keep their saved URL. Both paths use the same workspace authorization.
 
+**Tool refresh on rolling updates.** In stateless HTTP mode, clients can open
+an authenticated SSE GET and receive `notifications/tools/list_changed` when
+their pod drains, even if the release has the same tool definitions. The client
+can then fetch `tools/list` again. POST-only clients keep working. Codex gets a
+signed session ID so it can open the stream across replicas. Each request still
+requires its own OAuth authorization.
+
+Claude Code 2.1.351 refreshed automatically in a local rollout. Codex
+0.178.0-alpha.5 required `codex --enable mcp_tool_list_changed` for direct HTTP.
+Check `codex features list` for availability. Other hosts may cache tools.
+Reconnect once if upgrading from a server without notifications or if the
+client missed the event. Restart a local stdio process to pick up a new
+package. Publishing a skill does not trigger a deployment notification.
+
 Use Node 22 LTS or newer. Build with `bun run build` and start with
 `bun run start:http`. For development, `bun run dev:http` loads the MCP
 service's `.env.local`. Use [the local environment example](config-examples/http.env.example)
@@ -176,7 +190,7 @@ choose an organization/workspace, then allow the connection. Deny returns
 `access_denied` to the same client. Reauthorize to change workspaces.
 The scoped connection exposes template browsing, Recast examples, model discovery,
 workspace task reads, quotes, Quick Generation v2 and Audio Studio. For Quick, use
-public HTTP(S) URLs in the existing `input_assets` slots. Use `get_quote` with the media type, chosen model, mode, parameters and reference slots to check the current estimate and any free duration limit. Pass the approved billing choice to creation. Reuse existing products, avatars, setups and outputs with `source_type`, `source_id` and `url` in each input slot. A saved upload can be reused with
+public HTTP(S) URLs in `params.medias` or model-specific `params.input_assets` slots. Use `get_quote` with the media type, chosen model, mode, parameters and reference slots to check the current estimate and any free duration limit. Pass the approved billing choice to creation. Reuse existing products, avatars, setups and outputs with `source_type`, `source_id` and `url` in each input slot. A saved upload can be reused with
 `{ "url": "...", "material_id": "mlib_..." }`. A failed upload stops
 submission. Files already saved remain in the workspace. The local API-key
 transport keeps its existing input behavior. Generation uses the organization's credits.
@@ -307,7 +321,7 @@ environment variable instead; it always takes precedence. Get an API key at
 **Shared queries for image, video and audio generation**
 
 On the full MCP server, pass `media_type` as `image`, `video` or `audio` to
-`get_models`, `get_quote`, `jobs_wait` and `get_tasks`. Use the requested output type even
+`get_models`, `get_quote` and `get_tasks`. Use the requested output type even
 when the references have another type. Marketing and Recast keep their own tools.
 
 Every Soldy model has a `description` of its capabilities. Selected models also have
@@ -318,17 +332,17 @@ any suggestion. Honor a compatible model named by the user, even if it has no
 | Goal | Arguments in addition to `media_type` |
 | --- | --- |
 | Discover models | Omit other fields to browse or pass an exact `model` to `get_models`. |
-| Estimate one task | Pass Quick settings directly to `get_quote`. For audio, put the settings in `request`. |
-| Compare estimates | Pass `requests` to `get_quote` with 1–6 independent configurations. Each entry uses the Quick quote fields or a raw audio request. Each covers one output. Quote voice clones individually. |
+| Estimate one task | Pass image or video settings in `params` to `get_quote`. For audio, put the settings in `request`. |
+| Compare estimates | Pass `requests` to `get_quote` with 1–6 independent configurations. Each entry is `{index, params}` for images or videos, or a raw audio request. Each covers one output. Quote voice clones individually. |
 | Browse tasks | Call `get_tasks` with optional `page_size`. Quick supports `page` and `project_id`. Audio supports `cursor` and `kind`. |
-| Read one task | Pass `task_id` to `get_tasks`. Quick also supports `include_attempts=true` for retry history. |
-| Read several tasks | Pass 1–8 IDs in `task_ids` to `get_tasks`. Repeated IDs retain their positions. Omit filters and `task_id`. Each item contains its zero-based `index`, `task_id` and either `task` or `error`. |
-| Wait for submitted tasks | Pass 1–8 distinct `task_ids` to `jobs_wait`. Set `timeout_seconds` from 0 to 15 (default 15, 0 for a snapshot). Each status item includes its `index` and `task_id`. |
-| Preview one task | On request, call `show_quick_result` with the existing `task_id` for an image, video, speech or voice change task. |
-| Preview a batch | Use `show_batch_results` with one `media_type` and 1–24 distinct `task_ids` in submission order. Each task occupies one tile, including failures. The gallery shows 12 tasks per page and the first output per successful task. |
+| Read one task | Pass `job_id` to `get_tasks`. Quick also supports `include_attempts=true` for retry history. |
+| Read several tasks | Pass 1–8 IDs in `job_ids` to `get_tasks`. Repeated IDs retain their positions. Omit filters and `job_id`. Each item contains its zero-based `index`, `job_id` and either `task` or `error`. |
+| Wait for submitted tasks | Pass 1–8 distinct `jobs` to `jobs_wait`, each with its original `index` and `job_id`. Set `timeout_seconds` from 0 to 15 (default 15, 0 for a snapshot). |
+| Preview one task | On request, call `show_quick_result` with the existing `job_id` for an image, video, speech or voice change task. |
+| Preview a batch | Use `show_generation_by_ids` with 1–24 distinct `jobs` containing `index` and `job_id`. Images, videos and audio share a gallery sorted by index. Each task occupies one tile, including failures. The gallery shows 12 tasks per page and the first output per successful task. |
 
 Clicking **Reference** can send `selected_result` to the host. Use its
-`status_tool`, `task_id` and `media_type` to identify the task. Its zero-based
+`status_tool`, `job_id` and `media_type` to identify the task. Its zero-based
 `preview_index` refers to the task’s preview list. Verify the original output
 and workspace permissions before reuse. Selection never submits a task or
 authorizes spending.
@@ -364,10 +378,16 @@ gets `@material:[Image 1]` and keeps its saved product ID in `source_id`.
 Additional views follow the primary images. The mask has no mention number.
 Browsing and selecting spend no credits and grant no approval to generate.
 
+**Submit a quoted image or video**
+
+Pass the complete top-level `billing` from `get_quote` to `create_image` or
+`create_video` even for one output. Single-output quotes include
+`billing.approved_model`, the resolved model ID. If that ID changes, get a
+new quote and approval. Keep the quoted workspace and payment choice.
+
 **Generate multiple outputs with the same settings**
 
-Pass the requested `count` at the top level of both `get_quote` and the
-corresponding creation tool. It defaults to 1. Show the quoted total once
+Use `params.count` for images and videos or top-level `count` for audio in both `get_quote` and the corresponding creation tool. It defaults to 1. Show the quoted total once
 and get approval for that quantity. Requote if the quantity changes.
 
 | Tool | Supported quantity | Result |
@@ -379,7 +399,7 @@ and get approval for that quantity. Requote if the quantity changes.
 For example, use `count=3` with one audio `request` to get three takes of the
 same line. For multiple images or videos, include the exact `prompt`, any
 `project_id` and reference receipts in the quote. Supply `video_seconds` for
-video inputs and put `generate_audio` and `negative_prompt` in `parameters`
+video inputs and put `generate_audio` and `negative_prompt` directly in `params`
 when applicable. For multiple videos or recordings, submit the same settings
 and `count` with the quote's top-level `billing` and `confirmed=true`. Read
 the ordered submission receipts as described below.
@@ -390,9 +410,10 @@ Each batch contains 1–6 independent requests of one output type. Use one
 entry per output. Omit `count` both inside and alongside `requests`. Repeated
 entries create separate tasks and can each spend credits. Prepare saved
 workspace receipts for Quick references and retain the identity fields on each
-`input_assets` entry. Put `model`, `mode`, `prompt`, `ratio`, `resolution`,
-`duration`, `input_assets` and `video_seconds` on each Quick request as applicable.
-Put other controls such as `quality` and `generate_audio` in `parameters`.
+reference. Each image or video entry requires a unique nonnegative `index` and
+a `params` object. Put all settings directly in `params`, including `model`,
+`prompt`, `medias`, `aspect_ratio` and supported controls like `generate_audio`.
+Use `input_assets` instead of `medias` for special slots such as masks.
 Audio accepts raw `speech` and `voice_change` requests. Both kinds share a limit
 on running tasks. The tool checks current usage before each group and waits
 up to 20 seconds for available slots during batch submission. Admission
@@ -414,8 +435,8 @@ call `get_quote` with the following video settings.
 {
   "media_type": "video",
   "requests": [
-    { "model": "MODEL_ID", "mode": "text_to_video", "prompt": "A sailboat at dawn", "duration": 5 },
-    { "model": "MODEL_ID", "mode": "text_to_video", "prompt": "A sailboat at dusk", "duration": 10 }
+    { "index": 0, "params": { "model": "MODEL_ID", "mode": "text_to_video", "prompt": "A sailboat at dawn", "duration": 5 } },
+    { "index": 1, "params": { "model": "MODEL_ID", "mode": "text_to_video", "prompt": "A sailboat at dusk", "duration": 10 } }
   ]
 }
 ```
@@ -432,9 +453,9 @@ Use `create_image_batch` or `create_audio_batch` for the other output types.
 Batch calls need no `request_id`. Repeating the call can incur new charges.
 
 Read `submitted_count`, `failed_count`, `unknown_count`, `not_submitted_count` and each item's
-zero-based `index` and `status`. A `submitted` entry has its own `task_id`.
+zero-based `index` and `status`. A `submitted` entry has its own `job_id`.
 Another entry may report `submission_failed` or `unknown`. Keep the accepted
-task IDs, check history for uncertain submissions and never replay the whole
+job IDs, check history for uncertain submissions and never replay the whole
 batch automatically. A `not_submitted` item never reached generation. After
 authorization loss, reconnect before requesting a new quote. Submit remaining
 items only after approval.
@@ -442,19 +463,31 @@ items only after approval.
 **Wait for results**
 
 Unless the user wants submission only, use the read-only `jobs_wait` tool
-for accepted image, video, speech and voice change tasks. Keep the original
-order. When `poll_after_seconds` is present, wait that long before checking
-only active IDs again, including timeouts. Stop checking a group when that field
-is absent, even if `all_terminal` is false. Report `unknown` or `unavailable`
-IDs as unresolved. Stop on user cancellation. Waiting opens no card and never
-repeats a submission.
+for accepted image, video, speech and voice change tasks. A group can mix types.
+Single and batch generation receipts include `jobs` with only accepted entries.
+Pass that array directly to `jobs_wait` when nonempty. Preserve each original `index` across
+retries (0 for a single task). Offset indices when combining batches to keep
+them unique. For example, to check two remaining jobs:
+
+```json
+{"jobs":[{"index":1,"job_id":"imgtask_a"},{"index":4,"job_id":"vidtask_b"}],"timeout_seconds":0}
+```
+
+Read `jobs` and `summary`. Until `all_terminal` is true, wait `poll_after_seconds`
+and recheck active jobs, including `lookup_failed` only when `retryable` is true.
+Report permanent lookup failures separately. A completed job may include its
+first authorized `result_url`. Use `get_tasks` for all outputs. Stop on user
+cancellation. Waiting opens no card and never repeats a submission.
 
 - Single and `count` calls display an updating card immediately on supported
   hosts. Reuse it even when one call submits multiple recordings or videos.
-- Independent batch calls return receipts without a card. For each media type,
-  once no tasks remain active and at least one is terminal, call
-  `show_batch_results` once with all accepted IDs in order, including failed
-  and unresolved tasks. Split sets larger than 24 IDs. If every ID is unresolved,
+- Independent batch calls return receipts without a card. Once all groups
+  settle and at least one job is terminal, pass the original indexed jobs to
+  `show_generation_by_ids` together, including failed and unresolved jobs.
+  Offset indices by preceding group sizes before combining groups. The response
+  contains `jobs` for every requested ID, `items` for found jobs and `all_found`.
+  A failed generation counts as found. Batch prompts are redacted to empty strings.
+  Split sets larger than 24 IDs. If every ID is unresolved,
   report that in text and skip the gallery. Use `get_tasks` for text-only results.
 
 **Quick Create** (provider-agnostic direct render)
@@ -504,7 +537,7 @@ only your own audio tasks. The read-only directory omits Audio Studio.
 1. Call `get_models` with `media_type="audio"` for current models and limits. For general preset narration, use `default_model_id` (`seed-tts-3.0` when available) if it fits the chosen voice and settings. Compare the `speech_models` entries for specialized controls. For voice conversion and cloning, check `voice_change` and `clone_vendors`. Use `get_audio_voices` for preset previews or your cloned voices.
 2. For voice change or cloning, use `upload_audio` with an authorized recording. Keep the returned `recording` receipt. For video references, use the regular material upload flow.
 3. Call `get_quote` with `media_type="audio"` and a `request` of kind `speech`, `voice_change` or `voice_clone`. After the user approves the settings and estimate, submit `create_audio` once with the same request, billing and `confirmed=true`. Cloning also requires explicit confirmation of voice rights.
-4. Wait for new recordings with `jobs_wait` and `media_type="audio"`. Use `get_tasks` for history or the finished MP3’s `output_url`. To reopen a recording, call `show_quick_result` with `media_type="audio"` and `task_id`. Check clone status with `get_audio_voices` and the returned voice ID.
+4. Wait for new recordings with `jobs_wait` using indexed recording IDs. Use `get_tasks` for history or the finished MP3’s `output_url`. To reopen a recording, call `show_quick_result` with `media_type="audio"` and `job_id`. Check clone status with `get_audio_voices` and the returned voice ID.
 
 **Marketing Studio** (template-driven Video Ads)
 
@@ -589,7 +622,7 @@ Additional tool migrations (refresh the connection after upgrade):
 | list_quick_models / get_quick_models / get_audio_catalog | get_models with media_type |
 | get_quick_quote / get_audio_quote | get_quote with media_type |
 | list_quick_tasks / get_quick_tasks / get_audio_tasks | get_tasks with media_type, read items |
-| get_quick_task_lineage | get_tasks with media_type, task_id and include_attempts=true |
+| get_quick_task_lineage | get_tasks with media_type, job_id and include_attempts=true |
 | list_studio_materials | get_studio_materials |
 | list_marketing_templates | get_marketing_templates |
 | list_hook_presets | get_hook_presets |

@@ -61,7 +61,7 @@ export async function call(base, id, name, args) {
 export function readRecast(base, id, taskId) {
   return call(base, id, "get_studio_generation_status", {
     studio: "recast",
-    task_id: taskId,
+    job_id: taskId,
   });
 }
 
@@ -111,8 +111,9 @@ export async function verifyWorkflow(first, second, fixture) {
       Authorization: `Bearer ${subjectToken}`,
     },
   });
-  assert.equal(eventStream.status, 405);
-  await eventStream.text();
+  assert.equal(eventStream.status, 200);
+  assert.match(eventStream.headers.get("content-type"), /text\/event-stream/);
+  await eventStream.body.cancel();
 
   const ticket = await call(first, 4, "upload_ticket", {
     file_name: "pilot.png",
@@ -131,12 +132,12 @@ export async function verifyWorkflow(first, second, fixture) {
   assert.equal(receipt.structuredContent.material.id, "mlib_pilot");
   const task = await readRecast(second, 6, "task_pilot");
   assert.equal(task.structuredContent.status, "succeeded");
-  assert.equal(task.structuredContent.task_id, "task_pilot");
+  assert.equal(task.structuredContent.job_id, "task_pilot");
 }
 
 export async function verifyGenerationReplay(first, second, fixture) {
   const before = await fixtureState(fixture);
-  const args = {
+  const params = {
     model: "gpt-image-2",
     mode: "image_to_image",
     prompt: "pilot fixture only",
@@ -146,16 +147,28 @@ export async function verifyGenerationReplay(first, second, fixture) {
       ],
     },
   };
-  const prepared = await toolReply(first, 7, "create_image", args);
+  const billing = {
+    workspace_id: "ws_pilot",
+    approved_model: params.model,
+    credits: 1,
+    use_credits: true,
+  };
+  const prepared = await toolReply(first, 7, "create_image", {
+    params,
+    billing,
+  });
   assert.equal(prepared.isError, true);
   const { request_id, submitted } = prepared.structuredContent;
   assert.equal(submitted, false);
   assert.match(request_id, /^[0-9a-f-]{36}$/);
   const hosted = await toolReply(first, 8, "create_image", {
-    ...args,
+    billing,
     request_id,
-    input_assets: {
-      image_urls: ["https://example.test/temporary-reference.png"],
+    params: {
+      ...params,
+      input_assets: {
+        image_urls: ["https://example.test/temporary-reference.png"],
+      },
     },
   });
   assert.equal(hosted.isError, true);
@@ -165,7 +178,7 @@ export async function verifyGenerationReplay(first, second, fixture) {
     before.imageRequests,
   );
 
-  const submission = { ...args, request_id };
+  const submission = { params, request_id, billing };
   const armed = await fetch(`${fixture}/fixture/hold-image`, {
     method: "POST",
   });
@@ -215,7 +228,7 @@ export async function verifyGenerationReplay(first, second, fixture) {
 
   const conflict = await toolReply(second, 11, "create_image", {
     ...submission,
-    prompt: "changed prompt under the same request ID",
+    params: { ...params, prompt: "changed prompt under the same request ID" },
   });
   assert.equal(conflict.isError, true);
   assert.match(conflict.content[0].text, /different input/i);

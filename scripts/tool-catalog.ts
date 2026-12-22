@@ -119,7 +119,7 @@ function link(name: string) {
 function group(tool: Tool) {
   if (["get_models", "get_quote", "get_tasks", "jobs_wait"].includes(tool.name))
     return "Image, video and audio queries";
-  if (tool.name.endsWith("_batch") || tool.name === "show_batch_results")
+  if (tool.name.endsWith("_batch") || tool.name === "show_generation_by_ids")
     return "Batch generation";
   const path = sources.get(tool.name)?.path ?? "";
   if (path.includes("/marketing/")) return "Marketing Studio and Hooks";
@@ -154,12 +154,12 @@ const purposes: Record<string, string> = {
     "Estimate the cost of remaking an original with the selected replacements",
   create_recast_video:
     "Submit one Recast with the approved settings and billing option",
-  show_recast_result: "Check a Recast task, its cost and its result by task ID",
+  show_recast_result: "Check a Recast task, its cost and its result by job ID",
   get_studio_materials:
     "Look up workspace images and optional named references without opening a picker",
   show_materials:
     "Choose images from uploads, products, avatars or generations in one picker",
-  show_batch_results:
+  show_generation_by_ids:
     "Review up to 24 ordered image, video or audio tasks in one gallery",
   parse_product_url:
     "Extract product details and media from a product page without creating a library entry",
@@ -189,9 +189,9 @@ const purposes: Record<string, string> = {
     "Submit one to six approved image requests, one image per request",
   create_video_batch: "Submit one to six approved video requests",
   get_tasks:
-    "Browse history, read a task, check up to eight task IDs or inspect Quick retry attempts",
+    "Browse history, read a task, check up to eight job IDs or inspect Quick retry attempts",
   jobs_wait:
-    "Wait for up to eight generation tasks of one media type without opening a card",
+    "Wait for up to eight indexed generation jobs across media types without opening a card",
   create_image: "Submit an image generation that may spend credits",
   create_video: "Submit a video generation that may spend credits",
   show_quick_result: "Preview one image, video, speech or voice change task",
@@ -213,7 +213,7 @@ const lines = [
   "",
   "HTTP connections use OAuth. Only local stdio accepts local_path directly; compatible hosts may forward local attachments through file on remote connections. A workspace-bound connection requires reauthorization to switch workspaces.",
   "",
-  "Use `get_quote` with `requests` for a batch estimate. Before submission, show the workspace, item estimates and total to the user for approval. Each batch call can spend credits again. Keep the accepted task IDs and wait with `jobs_wait`. Single and count requests open a card immediately. For independent batches, once no tasks remain active and at least one is terminal, use `show_batch_results` once with all accepted IDs in order. Report unresolved IDs separately.",
+  "Use `get_quote` with `requests` for a batch estimate. Before submission, show the workspace, item estimates and total to the user for approval. Each batch call can spend credits again. Pass the returned `jobs` array directly to `jobs_wait` when nonempty. Single and count requests open a card immediately. For independent batches, once no tasks remain active and at least one is terminal, use `show_generation_by_ids` once with the original indexed jobs across media types (up to 24 per call). Report unresolved IDs separately.",
   "",
   "Cards and agents share estimation, generation and status tools. Use `upload_audio` for Audio Studio recordings and `upload_material` for other attachments, URLs and local stdio files. Studio cards retain their app-only `upload_studio_material` file transport. Each tool lists the connection modes that expose it.",
 ];
@@ -289,12 +289,12 @@ lines.push(
   "| `list_video_ad_templates`, `list_video_ad_hooks`, `list_seedance_history` | Use `get_marketing_templates`, `get_hook_presets`, `get_marketing_generations` |",
   "| `import_recast_showcase` | Use `upload_recast_video` for a supplied original. For a published showcase, use its template ID directly. |",
   "| `image_list_models`, `video_list_models`, `get_quick_models`, `get_audio_catalog` | `get_models` with `media_type` |",
-  "| `get_quick_quote`, `get_audio_quote` | `get_quote` with `media_type`. Keep Quick fields at the top level or pass the Audio Studio `request`. Use `requests` for a batch estimate. |",
+  "| `get_quick_quote`, `get_audio_quote` | `get_quote` with `media_type`. Put Quick settings in `params` or pass the Audio Studio `request`. Use `requests` for a batch estimate. Image and video entries require `{index, params}`. |",
   "| `image_get_task`, `video_get_task` | `show_quick_result` with `media_type` |",
-  "| `image_list_tasks`, `video_list_tasks`, `get_quick_tasks`, `get_audio_tasks` | `get_tasks` with `media_type`. Read results from `items`, including single task lookups. Send `task_ids` for a batch. |",
+  "| `image_list_tasks`, `video_list_tasks`, `get_quick_tasks`, `get_audio_tasks` | `get_tasks` with `media_type`. Read results from `items`, including single task lookups. Send `job_ids` for a batch. |",
   "| `image_retry_task`, `video_retry_task` | `retry_quick_task` with `media_type` |",
   "| `image_delete_task`, `video_delete_task` | `delete_quick_task` with `media_type` |",
-  "| `image_get_lineage`, `video_get_lineage`, `get_quick_task_lineage` | `get_tasks` with `media_type`, `task_id` and `include_attempts=true` |",
+  "| `image_get_lineage`, `video_get_lineage`, `get_quick_task_lineage` | `get_tasks` with `media_type`, `job_id` and `include_attempts=true` |",
   "| `avatar_select` | `get_avatars({avatar_id})` looks up the exact Avatar. Search results also include material references. |",
   "",
   "Quick generation, task history, retries, deletion, lineage and product and Avatar management remain available. Clients using a retired name must update to its replacement and reconnect.",

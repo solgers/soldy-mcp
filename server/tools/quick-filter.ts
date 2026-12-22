@@ -75,6 +75,10 @@ function resolutionValue(p: ModelParam, raw: unknown) {
       ? Number(pixels)
       : label;
   if (p.values?.includes(label)) return label;
+  if (/^\d+(?:\.\d+)?k$/i.test(label))
+    return (
+      p.values?.find((v) => v.toLowerCase() === label.toLowerCase()) ?? label
+    );
   return (
     p.values?.find((v) =>
       pixels
@@ -84,26 +88,82 @@ function resolutionValue(p: ModelParam, raw: unknown) {
   );
 }
 
+// GPT Image uses one fixed canvas instead of independent size and aspect
+// controls. Only the published 1K presets have a known equivalent.
+const gptCanvases = new Map([
+  ["1:1", "square"],
+  ["3:4", "portrait_3_4"],
+  ["9:16", "portrait_9_16"],
+  ["4:3", "landscape_4_3"],
+  ["16:9", "landscape_16_9"],
+]);
+
+function gptCanvas(controls: Map<string, unknown>, size: ModelParam) {
+  const ratio = controls.get("ratio");
+  const requested = controls.get("image_size");
+  const resolution = controls.get("resolution");
+  const canvas =
+    ratio === undefined ? size.default : gptCanvases.get(String(ratio));
+  if (typeof canvas !== "string" || !size.values?.includes(canvas)) return;
+  if (resolution !== undefined && !/^1k$/i.test(String(resolution))) return;
+  if (requested !== undefined && !/^1k$/i.test(String(requested))) {
+    if (
+      ratio === undefined ||
+      (requested !== canvas &&
+        !(canvas === "square" && requested === "square_hd"))
+    )
+      return;
+    controls.delete("ratio");
+    return;
+  }
+  if (
+    ratio === undefined &&
+    resolution === undefined &&
+    requested === undefined
+  )
+    return;
+  controls.delete("resolution");
+  controls.delete("ratio");
+  controls.set("image_size", canvas);
+}
+
 // Match Quick's native controls before applying conditional parameters.
 export function profileSettings(
   params: ModelParam[],
   mode: string,
   settings: Map<string, unknown>,
   image: boolean,
+  model: string,
 ) {
   const controls = new Map(settings);
   const available = (key: string) =>
     params.some(
       (p) => p.key === key && (!p.modes?.length || p.modes.includes(mode)),
     );
-  if (
-    image &&
-    controls.has("resolution") &&
-    !available("resolution") &&
-    available("image_size")
-  ) {
-    controls.set("image_size", controls.get("resolution"));
-    controls.delete("resolution");
+  if (image) {
+    const size = params.find(
+      (p) =>
+        p.key === "image_size" && (!p.modes?.length || p.modes.includes(mode)),
+    );
+    if (size && !available("resolution")) {
+      if (
+        !available("ratio") &&
+        (model === "gpt-image-2" || model === "gpt-image-2.5-sunburst")
+      )
+        gptCanvas(controls, size);
+      if (controls.has("resolution") && !controls.has("image_size")) {
+        controls.set("image_size", controls.get("resolution"));
+        controls.delete("resolution");
+      }
+    } else if (
+      !size &&
+      available("resolution") &&
+      controls.has("image_size") &&
+      !controls.has("resolution")
+    ) {
+      controls.set("resolution", controls.get("image_size"));
+      controls.delete("image_size");
+    }
   }
   if (
     controls.get("draft") === true &&
@@ -276,6 +336,7 @@ export function filterQuickModels(
   entries: QuickModel[],
   query: QuickQuery,
   requireMask = false,
+  discoveryMode?: (mode: string) => string,
 ) {
   const { mode, files } = query;
   let inputs = query.inputs;
@@ -336,7 +397,7 @@ export function filterQuickModels(
       if (
         !entry.modes?.includes(profile.mode) ||
         (requireMask && profile.mode !== "image_to_image") ||
-        (mode && mode !== profile.mode)
+        (mode && mode !== (discoveryMode?.(profile.mode) ?? profile.mode))
       )
         return [];
       if (condition && profile.when && condition !== profile.when) return [];
@@ -345,6 +406,7 @@ export function filterQuickModels(
         profile.mode,
         settings,
         query.media_type === "image",
+        entry.id,
       );
       const { active, values } = activeParameters(
         profile.params ?? [],

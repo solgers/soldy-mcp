@@ -15,35 +15,55 @@ import {
   registerResultResource,
   resultDetails,
 } from "../ui/results.js";
-import { audioTaskId, readPresets } from "./audio/queries.js";
-import { mediaTaskStatus, readOnly, reply } from "./media-common.js";
-import { mediaType, readBatch, taskId, taskLookup } from "./media-queries.js";
+import { readPresets } from "./audio/queries.js";
+import { indexedJobs, jobResult, jobStatus } from "./jobs-wait.js";
+import { jobMediaType, readOnly, reply } from "./media-common.js";
+import { readBatch, taskLookup } from "./media-queries.js";
 import { audioDetails, quickDetails, quickReferences } from "./quick-result.js";
 
 const resourceUri = "ui://soldy/batch-results.html";
 
-const galleryQuery = z.strictObject({
-  media_type: mediaType,
-  task_ids: z
-    .array(taskId)
-    .min(1)
-    .max(24)
-    .refine(
-      (ids) => new Set(ids).size === ids.length,
-      "Pass distinct task IDs.",
-    )
-    .describe("Only submitted task IDs, in the original request order."),
+const galleryQuery = z.strictObject({ jobs: indexedJobs(24) });
+const galleryJob = jobResult.omit({
+  thumbnail_url: true,
+  cashback: true,
+});
+const galleryItem = z.strictObject({
+  id: z.string(),
+  type: z.enum(["image", "video", "audio"]),
+  status: jobResult.shape.status.exclude(["lookup_failed"]),
+  model: z.string(),
+  params: z.looseObject({ prompt: z.string() }),
+  results: z
+    .strictObject({
+      rawUrl: z.string(),
+      thumbnailUrl: z.string().optional(),
+      durationSec: z.number().optional(),
+    })
+    .optional(),
+});
+const galleryOutput = z.strictObject({
+  all_found: z.boolean(),
+  jobs: z.array(galleryJob),
+  items: z.array(galleryItem),
 });
 
-// Each batch entry produces one output. Keep inaccessible tasks in their
-// original positions without exposing inputs, provider errors or recordings.
 async function gallery(
   client: SoldyAPIClient,
-  { media_type, task_ids }: z.infer<typeof galleryQuery>,
+  { jobs }: z.infer<typeof galleryQuery>,
 ) {
-  if (media_type === "audio") z.array(audioTaskId).parse(task_ids);
-  const lookup = await taskLookup(client, media_type);
-  const { items } = await readBatch(task_ids, lookup);
+  const ordered = [...jobs].sort((a, b) => a.index - b.index);
+  const lookups = new Map<string, ReturnType<typeof taskLookup>>();
+  const { items } = await readBatch(
+    ordered.map((job) => job.job_id),
+    async (id) => {
+      const type = jobMediaType(id);
+      if (!type) throw new Error("Invalid generation ID.");
+      const lookup = lookups.get(type) ?? taskLookup(client, type);
+      lookups.set(type, lookup);
+      return (await lookup)(id);
+    },
+  );
   // The catalog labels presets, never personal voices. Look up each model
   // at most once, and don't block a playable result on missing labels.
   const models = new Set<string>();
@@ -66,50 +86,97 @@ async function gallery(
     });
   }
   const references = new Map<string, string[]>();
-  const result = reply({
-    media_type,
-    items: items.map((item) => {
-      const { index, task_id } = item;
-      const task = "task" in item ? item.task : undefined;
-      const ref = {
-        index,
-        task_id,
-        status: task ? mediaTaskStatus.parse(task.status) : "unavailable",
-      };
-      if (!task) return ref;
-      if (media_type === "audio") {
-        if (!("kind" in task)) return ref;
-        const gender =
-          task.preset_voice_id &&
-          genders.get(task.model)?.get(task.preset_voice_id);
-        return {
-          ...ref,
-          ...audioDetails(task),
-          ...(gender && { voice_gender: gender }),
-        };
-      }
-      if ("kind" in task) return ref;
-      const details = { ...ref, ...quickDetails(task) };
-      if (task.status !== "succeeded") return details;
-      const [url] = quickResultUrls(media_type, task);
-      const thumbnail =
-        mediaUrl(task.results?.thumbnail_url) ??
-        mediaUrl(task.results?.poster_url);
-      if (!url) return details;
-      // Match by task, not position: each poll omits completed items.
-      const images = quickReferences(task).slice(0, 5);
-      if (task_id && images.length) references.set(task_id, images);
-      // readTask resolved access for this caller. Never project source_results.
+  const found: z.infer<typeof galleryItem>[] = [];
+  const results = items.map((item): z.infer<typeof galleryJob> => {
+    const ref = ordered[item.index];
+    if (!ref || ref.job_id !== item.job_id)
+      throw new Error("Unexpected gallery job.");
+    const type = jobMediaType(ref.job_id);
+    const task = "task" in item ? item.task : undefined;
+    const status = jobStatus(task?.status);
+    if (
+      !type ||
+      !task ||
+      status === "lookup_failed" ||
+      "kind" in task !== (type === "audio")
+    ) {
       return {
-        ...details,
-        url,
-        thumbnail_url: thumbnail,
-        ...(task.media_variant && { media_variant: task.media_variant }),
-        ...(task.media_expires_at && {
-          media_expires_at: task.media_expires_at,
-        }),
+        ...ref,
+        type,
+        status: "lookup_failed",
+        retryable: "error" in item && item.retryable,
+        error:
+          "error" in item && item.retryable
+            ? "Task lookup temporarily unavailable."
+            : "Task unavailable. Check the ID and workspace.",
       };
-    }),
+    }
+
+    // Keep prompts, private recordings and source URLs out of both public outputs.
+    const model = task.model ?? "";
+    let params: z.infer<typeof galleryItem>["params"];
+    let rawUrl: string | undefined;
+    let thumbnailUrl: string | undefined;
+    if ("kind" in task) {
+      const { url, ...details } = audioDetails(task);
+      const gender =
+        task.preset_voice_id && genders.get(model)?.get(task.preset_voice_id);
+      params = {
+        ...details,
+        prompt: "",
+        ...(gender && { voice_gender: gender }),
+      };
+      rawUrl = url;
+    } else if (type !== "audio") {
+      params = {
+        ...quickDetails(task),
+        prompt: "",
+        ...(task.ratio && { aspect_ratio: task.ratio }),
+      };
+      if (task.status === "succeeded") {
+        [rawUrl] = quickResultUrls(type, task);
+        if (rawUrl) {
+          thumbnailUrl =
+            mediaUrl(task.results?.thumbnail_url) ??
+            mediaUrl(task.results?.poster_url);
+          if (task.media_variant) params.media_variant = task.media_variant;
+          if (task.media_expires_at)
+            params.media_expires_at = task.media_expires_at;
+          const images = quickReferences(task).slice(0, 5);
+          if (images.length) references.set(ref.job_id, images);
+        }
+      }
+    } else {
+      throw new Error("Invalid audio task.");
+    }
+    found.push({
+      id: ref.job_id,
+      type,
+      status,
+      model,
+      params,
+      ...(rawUrl && {
+        results: {
+          rawUrl,
+          ...(thumbnailUrl && { thumbnailUrl }),
+          ...(typeof params.duration === "number" && {
+            durationSec: params.duration,
+          }),
+        },
+      }),
+    });
+    return {
+      ...ref,
+      type,
+      status,
+      ...(model && { model }),
+      ...(rawUrl && { result_url: rawUrl }),
+    };
+  });
+  const result = reply({
+    all_found: found.length === jobs.length,
+    jobs: results,
+    items: found,
   });
   // The widget alone receives public reference previews. Keep both the
   // transcript and the structured batch result free of user inputs.
@@ -136,12 +203,13 @@ export function registerBatchResults(
   );
   registerResultResource(server, webUrl, "batch-results", readHtml);
   server.registerTool(
-    "show_batch_results",
+    "show_generation_by_ids",
     {
-      title: "Show batch results",
+      title: "Show generations by IDs",
       description:
-        "Display 1–24 specific image, video or audio tasks of one type in one gallery, 12 per page. For independent batches, call once when jobs_wait shows no active tasks across groups and at least one terminal task. Pass all accepted IDs in request order, including failed and unresolved tasks. Also use to reopen requested previews. Use get_tasks for text progress. No history lookup or generation.",
+        "Display 1–24 image, video or audio jobs together in one gallery, sorted by index, 12 per page. For independent batches, call once when jobs_wait shows no active tasks across groups and at least one terminal task. Pass the original jobs array of {index, job_id} pairs, including failed and unresolved jobs. Use unique indices across groups. Also use to reopen requested previews. Use get_tasks for text progress. No history lookup or generation.",
       inputSchema: galleryQuery,
+      outputSchema: galleryOutput,
       annotations: readOnly,
       _meta: {
         ...appAndModel,
@@ -149,6 +217,6 @@ export function registerBatchResults(
         "openai/outputTemplate": resourceUri,
       },
     },
-    async (query) => gallery(client, query),
+    async (query, { signal }) => gallery(await client.forBatch(signal), query),
   );
 }

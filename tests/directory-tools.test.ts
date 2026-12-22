@@ -149,16 +149,16 @@ test("directory lookups return only public catalog fields and authorized task su
   }
 
   const imageArgs = { media_type: "image" };
-  for (const args of [imageArgs, { ...imageArgs, task_id: "q1" }]) {
+  for (const args of [imageArgs, { ...imageArgs, job_id: "q1" }]) {
     assert.deepEqual(await lookup("get_quick_tasks", args), {
-      items: [{ id: "q1", status: "succeeded", urls: [image] }],
+      items: [{ job_id: "q1", status: "succeeded", urls: [image] }],
       page: 1,
       total_count: 1,
     });
   }
   const missing = await client.callTool({
     name: "get_quick_tasks",
-    arguments: { ...imageArgs, task_id: "missing" },
+    arguments: { ...imageArgs, job_id: "missing" },
   });
   assert.equal(missing.isError, true);
   assert.doesNotMatch(JSON.stringify(missing), /private-|asset.jpg/);
@@ -169,13 +169,13 @@ test("directory lookups return only public catalog fields and authorized task su
     ),
     /asset.jpg/,
   );
-  for (const [studio, task_id] of [
+  for (const [studio, job_id] of [
     ["marketing", "s1"],
     ["recast", "r1"],
   ]) {
     assert.deepEqual(
-      await lookup("get_studio_generation_status", { studio, task_id }),
-      { studio, task_id, status: "succeeded", urls: [video] },
+      await lookup("get_studio_generation_status", { studio, job_id }),
+      { studio, job_id, status: "succeeded", urls: [video] },
     );
   }
   assert.deepEqual(await lookup("get_quick_models", imageArgs), {

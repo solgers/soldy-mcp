@@ -1,16 +1,42 @@
+// Both Quick card templates use this rule. Retryable lookup failures are
+// normalized to "unavailable" before polling. Permanent ones stop here.
+const terminalGenerationStates = new Set([
+  "succeeded",
+  "completed",
+  "failed",
+  "cancelled",
+  "canceled",
+  "nsfw",
+  "ip_detected",
+  "lookup_failed",
+  "submission_failed",
+  "not_submitted",
+]);
+
+function isPendingGeneration(status) {
+  return (
+    typeof status === "string" &&
+    status.length > 0 &&
+    !terminalGenerationStates.has(status)
+  );
+}
+
 // Shared by creation receipts and reopened Quick results. Each entry identifies
 // one output inside a task, independently of its position in the carousel.
 // biome-ignore lint/correctness/noUnusedVariables: included in both result resources
-function createResultGallery(root, view, safe, host, active) {
+function createResultGallery(root, view, safe, host) {
   const { el, icon, modelName } = view;
   const pageSize = 12;
   const text = (value) => (typeof value === "string" ? value.trim() : "");
   const quick = "show_quick_result";
   const states = {
     failed: "Generation failed",
+    nsfw: "Generation failed",
+    ip_detected: "Generation failed",
     cancelled: "Canceled",
     canceled: "Canceled",
     unavailable: "Checking availability",
+    lookup_failed: "Task unavailable",
     succeeded: "Preview unavailable",
     submission_failed: "Submission failed",
     not_submitted: "Not submitted",
@@ -33,12 +59,12 @@ function createResultGallery(root, view, safe, host, active) {
   strip.setAttribute("aria-label", "Generation thumbnails");
 
   function placeholder(data) {
-    const waiting = active.has(data.status) || data.status === "unavailable";
+    const waiting = Boolean(data.job_id) && isPendingGeneration(data.status);
     const state =
       data.status === "unavailable"
         ? states.unavailable
         : waiting
-          ? ["pending", "queued"].includes(data.status)
+          ? ["waiting", "pending", "queued"].includes(data.status)
             ? "Queued"
             : "Generating"
           : states[data.status] || "Status unknown";
@@ -87,31 +113,31 @@ function createResultGallery(root, view, safe, host, active) {
 
   function renewalFor(data) {
     if (data.media_variant !== "original" || data.kind === "audio") return;
-    const { task_id, kind: media_type, output } = data;
+    const { job_id, kind: media_type, output } = data;
     return {
       expiresAt: data.media_expires_at,
       async read() {
-        const name = data.grouped ? "show_batch_results" : quick;
+        const name = data.grouped ? "show_generation_by_ids" : quick;
         const args = data.grouped
-          ? { media_type, task_ids: [task_id] }
-          : { media_type, task_id };
+          ? { jobs: [{ index: data.job_index ?? data.index, job_id }] }
+          : { media_type, job_id };
         const reply =
           !host.capabilities().serverTools && window.openai?.callTool
             ? await window.openai.callTool(name, args)
             : await host.call("tools/call", { name, arguments: args });
-        const result = reply?.structuredContent;
+        const result = resultForCard(reply?.structuredContent, reply?._meta);
         const row = data.grouped ? result?.items?.[0] : result;
         const url = data.grouped ? row?.url : row?.urls?.[output];
         if (
           disposed ||
           reply?.isError ||
-          row?.task_id !== task_id ||
+          row?.job_id !== job_id ||
           row.status !== "succeeded" ||
           row.media_variant !== "original" ||
           !safe(url) ||
           !(Date.parse(row.media_expires_at) > Date.now()) ||
           (data.grouped
-            ? result.media_type !== media_type || result.items.length !== 1
+            ? row.kind !== media_type || result.items.length !== 1
             : row.kind !== media_type ||
               row.status_tool !== quick ||
               !Array.isArray(row.urls) ||
@@ -123,7 +149,7 @@ function createResultGallery(root, view, safe, host, active) {
         // Preserve the current media element and the other tasks' previews.
         const poster = row.poster ?? row.thumbnail_url;
         for (const entry of entries) {
-          if (entry.task_id !== task_id || entry.media_variant !== "original")
+          if (entry.job_id !== job_id || entry.media_variant !== "original")
             continue;
           entry.url = data.grouped ? url : row.urls[entry.output];
           entry.media_expires_at = row.media_expires_at;
@@ -162,7 +188,7 @@ function createResultGallery(root, view, safe, host, active) {
       url,
       kind,
       output,
-      data.task_id,
+      data.job_id,
       host,
       renewal,
       true,
@@ -273,7 +299,7 @@ function createResultGallery(root, view, safe, host, active) {
       button.onclick = () => select(index);
       if (!data.url) {
         button.textContent = String(index + 1);
-        if (active.has(data.status) || data.status === "unavailable")
+        if (isPendingGeneration(data.status))
           button.setAttribute("aria-busy", "true");
         else button.classList.add("thumb-error");
       } else {
@@ -373,7 +399,7 @@ function createResultGallery(root, view, safe, host, active) {
       Array.isArray(data.urls) && data.status === "succeeded" ? data.urls : [];
     const count =
       urls.length ||
-      (active.has(data.status) && Number.isInteger(data.num_images)
+      (isPendingGeneration(data.status) && Number.isInteger(data.num_images)
         ? Math.max(1, Math.min(pageSize, data.num_images))
         : 1);
     entries = Array.from({ length: count }, (_, output) => ({
@@ -454,7 +480,7 @@ function createResultGallery(root, view, safe, host, active) {
       const prior = entries[i];
       if (
         prior?.url &&
-        prior.task_id === item.task_id &&
+        prior.job_id === item.job_id &&
         prior.media_variant === item.media_variant &&
         Date.parse(prior.media_expires_at) > Date.parse(item.media_expires_at)
       )
@@ -462,7 +488,7 @@ function createResultGallery(root, view, safe, host, active) {
       return {
         ...item,
         index: i,
-        kind: media_type,
+        kind: item.kind ?? media_type,
         output: 0,
         grouped: true,
         status_tool: quick,
@@ -481,16 +507,62 @@ function createResultGallery(root, view, safe, host, active) {
   return { single, batch, dispose };
 }
 
+// Hosts can replay saved tool outputs long after a conversation was closed.
+// Keep the old field local to restoration. All follow-up reads use job_id.
+function restoreReceipt(row) {
+  if (!row?.task_id) return row;
+  const { task_id, ...current } = row;
+  return { ...current, job_id: current.job_id ?? task_id };
+}
+
 // Resolve widget-only fields by identity, including partial batch responses.
-// biome-ignore lint/correctness/noUnusedVariables: shared by both result templates
 function resultForCard(data, meta) {
-  const speech = meta?.["soldy/speechText"];
+  // Keep sparse job indices separate from the dense positions used by the grid.
+  // A missing job has a receipt but no item. Never shift another preview into its slot.
+  if (
+    typeof data?.all_found === "boolean" &&
+    Array.isArray(data.jobs) &&
+    Array.isArray(data.items)
+  ) {
+    const byId = new Map(data.items.map((item) => [item.id, item]));
+    const items = data.jobs
+      .map(restoreReceipt)
+      .map(({ index: job_index, job_id, status, type, retryable }, index) => {
+        const item = byId.get(job_id);
+        const matched = item?.type === type && item?.status === status;
+        const results =
+          matched && status === "completed" ? item.results : undefined;
+        return {
+          ...(matched && item.params),
+          index,
+          job_index,
+          job_id,
+          kind: type,
+          model: item?.model,
+          status: !matched
+            ? status === "lookup_failed" && retryable === false
+              ? "lookup_failed"
+              : "unavailable"
+            : status === "completed"
+              ? "succeeded"
+              : status,
+          url: results?.rawUrl,
+          thumbnail_url: results?.thumbnailUrl,
+        };
+      });
+    data = { media_type: "mixed", items };
+  } else if (Array.isArray(data?.items)) {
+    data = { ...data, items: data.items.map(restoreReceipt) };
+  } else {
+    data = restoreReceipt(data);
+  }
+  const speech = restoreReceipt(meta?.["soldy/speechText"]);
   if (
     data?.kind === "audio" &&
     data.mode === "speech" &&
     data.status === "succeeded" &&
-    data.task_id &&
-    data.task_id === speech?.task_id &&
+    data.job_id &&
+    data.job_id === speech?.job_id &&
     typeof speech.text === "string"
   ) {
     return { ...data, prompt: speech.text };
@@ -501,8 +573,10 @@ function resultForCard(data, meta) {
   return {
     ...data,
     items: data.items.map((item) => {
-      const references = images[item?.task_id];
-      return item?.status === "succeeded" && Array.isArray(references)
+      const references = images[item?.job_id];
+      return item?.kind !== "audio" &&
+        item?.status === "succeeded" &&
+        Array.isArray(references)
         ? { ...item, references }
         : item;
     }),

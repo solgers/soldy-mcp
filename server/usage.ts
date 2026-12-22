@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
+import type { OAuthIdentity } from "./auth/soldy.js";
+import { jobMediaType } from "./tools/media-common.js";
 
 export type Usage = (
   event: "mcp.session.connected" | "mcp.tool.requested" | "mcp.tool.completed",
@@ -15,7 +17,7 @@ const mediaQueries = [
   "get_quote",
   "get_tasks",
   "jobs_wait",
-  "show_batch_results",
+  "show_generation_by_ids",
 ];
 const groups = {
   marketing: [
@@ -84,6 +86,13 @@ const studios = new Map(
   ),
 );
 export function mcpAgent(name = "") {
+  // Match the actual transport names. Diagnostic probes can use generic names.
+  if (/^openclaw-bundle-mcp$/i.test(name)) return "openclaw";
+  if (/^dsh-mcp-client$/i.test(name)) return "deepseek";
+  if (/^gemini-cli-mcp-client$/i.test(name)) return "gemini_cli";
+  if (/^grok-shell-.+|^grok-cli\//i.test(name)) return "grok";
+  if (/^kimi-code$/i.test(name)) return "kimi_code";
+  if (/^paperclip$/i.test(name)) return "paperclip";
   if (/codex/i.test(name)) return "codex";
   if (/claude[ _-]?code/i.test(name)) return "claude_code";
   if (/claude/i.test(name)) return "claude";
@@ -94,12 +103,44 @@ export function mcpAgent(name = "") {
   if (/openai/i.test(name)) return "openai";
   return "other";
 }
+
+// OAuth carries a canonical family from the API, not a raw client name.
+function grantAgent(value?: string) {
+  switch (value) {
+    case "openclaw":
+    case "hermes":
+    case "claude_code":
+    case "codex":
+    case "cursor":
+    case "gemini_cli":
+    case "kimi_code":
+    case "grok":
+    case "paperclip":
+      return value;
+    default:
+      return "other";
+  }
+}
+
 export function toolUsage(name: unknown, input: unknown) {
   if (typeof name !== "string") return;
   let studio = studios.get(name);
   if (!studio) return;
   const args = typeof input === "object" && input !== null ? input : {};
   if (
+    (name === "jobs_wait" || name === "show_generation_by_ids") &&
+    "jobs" in args &&
+    Array.isArray(args.jobs)
+  ) {
+    const types = args.jobs.map((job) => jobMediaType(job?.job_id));
+    if (types.length && types.every((type) => type === "audio"))
+      studio = "audio";
+    if (
+      types.length &&
+      types.every((type) => type === "image" || type === "video")
+    )
+      studio = "quick";
+  } else if (
     (mediaQueries.includes(name) || name === "show_quick_result") &&
     "media_type" in args
   ) {
@@ -114,7 +155,7 @@ export function toolUsage(name: unknown, input: unknown) {
   )
     studio = args.studio;
   const kind =
-    /^(?:jobs_wait|get_(?:recast_reference|studio_generation_status|quick_tasks|tasks)|get_recast_showcase_page|(?:open_marketing_result|show_(?:(?:recast|quick)_result|batch_results)))/.test(
+    /^(?:jobs_wait|get_(?:recast_reference|studio_generation_status|quick_tasks|tasks)|get_recast_showcase_page|(?:open_marketing_result|show_(?:(?:recast|quick)_result|generation_by_ids)))/.test(
       name,
     )
       ? "readback"
@@ -196,15 +237,25 @@ export function grantAttribution(now = Date.now) {
 export function observeUsage(
   server: McpServer,
   transport: StreamableHTTPServerTransport,
-  subject: string,
+  identity: Pick<OAuthIdentity, "sub" | "analytics_user_id" | "oauth_agent">,
   capture: Usage,
   source: Attribution = { agent: "other", connected: false, touched: 0 },
 ) {
-  const distinctId = `mcp:${createHash("sha256").update(subject).digest("hex")}`;
+  // Existing grants predate website identity binding. Keep their anonymous
+  // series intact and never send a WorkOS subject or raw client metadata.
+  const userId = identity.analytics_user_id;
+  const distinctId =
+    userId ?? `mcp:${createHash("sha256").update(identity.sub).digest("hex")}`;
+  const oauthAgent = grantAgent(identity.oauth_agent);
+  const attribution = () => ({
+    agent: source.agent === "other" ? oauthAgent : source.agent,
+    oauth_agent: oauthAgent,
+    ...(userId ? { user_id: userId } : {}),
+  });
   server.server.oninitialized = () => {
     if (source.connected) return;
     source.connected = true;
-    capture("mcp.session.connected", distinctId, { agent: source.agent });
+    capture("mcp.session.connected", distinctId, attribution());
   };
   // Scope request IDs to the transport. Clients can reuse the same ID on
   // separate POSTs and complete multiple calls out of order.
@@ -235,7 +286,7 @@ export function observeUsage(
         message.params?.arguments,
       );
       if (properties) {
-        const props = { agent: source.agent, ...properties };
+        const props = { ...attribution(), ...properties };
         pending.set(message.id, { started: performance.now(), props });
         capture("mcp.tool.requested", distinctId, props);
       }

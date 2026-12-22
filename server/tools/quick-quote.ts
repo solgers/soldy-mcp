@@ -10,12 +10,7 @@ import {
 } from "./quick-filter.js";
 import { type QuickModel, queryQuickModels } from "./quick-models.js";
 
-const url = z.url({ protocol: /^https?$/ });
-const asset = z.union([
-  url,
-  // Keep workspace receipts and reference identities for batch approval and submission.
-  z.looseObject({ url, product_urls: z.array(url).max(30).optional() }),
-]);
+import { asset } from "./visual-input.js";
 export const quoteQuery = quickQuery
   .omit({ inputs: true, files: true })
   .extend({
@@ -59,13 +54,16 @@ function imageEstimateURLs(cards: z.infer<typeof asset>[]) {
   return [...urls];
 }
 
-export async function quoteQuick(
+type QuickExecution = {
+  prompt?: string;
+  batch?: { workspace: string; available: number; registry: QuickModel[] };
+};
+
+export async function resolveQuickSettings(
   client: SoldyAPIClient,
   query: z.infer<typeof quoteQuery>,
-  execution?: {
-    prompt?: string;
-    batch?: { workspace: string; available: number; registry: QuickModel[] };
-  },
+  execution?: QuickExecution,
+  registry?: QuickModel[],
 ) {
   const batch = execution?.batch;
   const {
@@ -116,7 +114,7 @@ export async function quoteQuick(
       inputs,
       ...settings,
     },
-    { registry: batch?.registry },
+    { registry: batch?.registry ?? registry },
   );
   const entry = result.models[0];
   if (!entry)
@@ -163,7 +161,13 @@ export async function quoteQuick(
     }
   }
   const controls = querySettings(query);
-  const selected = profileSettings(params, mode, controls, media === "image");
+  const selected = profileSettings(
+    params,
+    mode,
+    controls,
+    media === "image",
+    entry.id,
+  );
   const { values } = activeParameters(params, mode, selected);
   const parameters = Object.fromEntries(
     Array.from(selected.keys(), (key) => [key, values.get(key)]),
@@ -182,6 +186,34 @@ export async function quoteQuick(
   const count = Number(values.get("num_images") ?? 1);
   if (batch && count !== 1)
     throw new Error("Each batch item must produce one output.");
+  return {
+    parameters,
+    hasMedia,
+    video_seconds,
+    assets,
+    duration,
+    count,
+    values,
+  };
+}
+
+export async function quoteQuick(
+  client: SoldyAPIClient,
+  query: z.infer<typeof quoteQuery>,
+  execution?: QuickExecution,
+  registry?: QuickModel[],
+) {
+  const batch = execution?.batch;
+  const { media_type: media, model, mode } = query;
+  const {
+    parameters,
+    hasMedia,
+    video_seconds,
+    assets,
+    duration,
+    count,
+    values,
+  } = await resolveQuickSettings(client, query, execution, registry);
   const spec = { model, mode, parameters };
   const [price, offer, available, workspace] = await Promise.all([
     client.post<number>(

@@ -132,7 +132,12 @@ export function createFixture() {
               modes: ["text_to_image", "image_to_image"],
               params: [
                 { key: "num_images", type: "int", min: 1, max: 4, default: 4 },
-                { key: "image_urls", type: "file", modes: ["image_to_image"] },
+                {
+                  key: "image_urls",
+                  type: "file",
+                  max_count: 4,
+                  modes: ["image_to_image"],
+                },
               ],
             },
           ]);

@@ -7,6 +7,7 @@ import {
   ListToolsResultSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { createHttpMCPServer } from "../server/transport/http.js";
+import { ToolUpdates } from "../server/transport/tool-updates.js";
 
 const full = new URL("https://mcp.soldy.test/mcp");
 const directory = new URL("/mcp/claude", full);
@@ -75,6 +76,7 @@ for (const stateless of [false, true]) {
         apiUrl,
         webUrl: apiUrl,
         stateless,
+        eventSessionKey: "local-http-test",
       },
       {
         scopes: ["soldy:workspace"],
@@ -163,6 +165,48 @@ for (const stateless of [false, true]) {
     assert.equal((await send("/api/v1/mcp", init, viewer)).status, 401);
     assert.deepEqual(exchanges, [undefined, directory.href, undefined]);
 
+    if (stateless) {
+      const codex = await send(
+        full.pathname,
+        {
+          ...init,
+          params: {
+            ...init.params,
+            clientInfo: { name: "codex-mcp-client", version: "1" },
+          },
+        },
+        editor,
+      );
+      assert.ok(codex.session);
+      const switched = await send(
+        directory.pathname,
+        { jsonrpc: "2.0", id: 2, method: "tools/list" },
+        {
+          ...viewer,
+          "Mcp-Session-Id": codex.session,
+        },
+      );
+      assert.equal(switched.status, 404);
+      assert.equal(
+        (
+          await send(full.pathname, undefined, {
+            ...editor,
+            Accept: "application/json",
+          })
+        ).status,
+        406,
+      );
+      assert.equal(
+        (
+          await send(full.pathname, undefined, {
+            ...editor,
+            "Mcp-Protocol-Version": "invalid",
+          })
+        ).status,
+        400,
+      );
+    }
+
     async function connect(url: URL, headers: Record<string, string>) {
       const reply = await send(url.pathname, init, headers);
       assert.equal(reply.status, 200, reply.body);
@@ -237,7 +281,7 @@ for (const stateless of [false, true]) {
       "get_marketing_templates",
       "get_hook_presets",
       "show_materials",
-      "show_batch_results",
+      "show_generation_by_ids",
       "create_audio",
       "create_image_batch",
       "create_video_batch",
@@ -273,7 +317,7 @@ for (const stateless of [false, true]) {
       "select_workspace",
       "load_skill",
       "show_materials",
-      "show_batch_results",
+      "show_generation_by_ids",
     ]) {
       const blocked = CallToolResultSchema.parse(
         await read("tools/call", { name, arguments: {} }),
@@ -326,3 +370,28 @@ for (const stateless of [false, true]) {
     ]);
   });
 }
+
+test(
+  "a notification GET closed during authorization never subscribes",
+  { timeout: 5000 },
+  async (t) => {
+    const updates = new ToolUpdates();
+    const server = createServer((req, res) => {
+      res.once("close", () => {
+        // Resume the delayed authorization after the disconnect.
+        updates.subscribe(req, res, Date.now() / 1000 + 60);
+        server.emit("checked", res.headersSent);
+      });
+      req.socket.destroy();
+    });
+    const port = await listen(t, server);
+    const checked = once(server, "checked");
+    await assert.rejects(
+      fetch(`http://127.0.0.1:${port}/mcp`, {
+        headers: { Accept: "text/event-stream" },
+      }),
+    );
+    assert.deepEqual(await checked, [false]);
+    updates.drain();
+  },
+);

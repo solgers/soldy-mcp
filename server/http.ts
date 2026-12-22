@@ -42,6 +42,7 @@ const base = {
         log("WARN", "MCP usage delivery failed"),
       )
     : undefined,
+  eventSessionKey: env.SOLDY_MCP_API_SECRET,
   resource: env.SOLDY_MCP_URL,
   apiUrl: env.SOLDY_API_URL.replace(/\/$/, ""),
   webUrl: env.SOLDY_WEB_URL.replace(/\/$/, ""),
@@ -57,7 +58,11 @@ const http = createHttpMCPServer(
 http.listen(env.PORT, env.HOST, () =>
   log("INFO", `Soldy OAuth MCP listening at ${env.SOLDY_MCP_URL}`),
 );
+// The preStop hook signals after endpoint removal, before the load balancer
+// terminates long-lived streams. Also cover direct SIGTERM and local restarts.
+if (stateless) process.on("SIGUSR2", http.drainToolUpdates);
 const shutdown = () => {
+  http.drainToolUpdates();
   if (!stateless) {
     http.close();
     http.closeAllConnections();

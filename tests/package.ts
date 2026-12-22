@@ -24,7 +24,7 @@ const client = new Client({ name: "package-smoke", version: "1" });
 // to the shared download control. No credentials or network are involved.
 async function checkQuickRenewal(card: Script, kind: "image" | "video") {
   const task = {
-    task_id: kind === "video" ? "vidtask_clip" : "imgtask_photo",
+    job_id: kind === "video" ? "vidtask_clip" : "imgtask_photo",
     status_tool: "show_quick_result",
     status: "succeeded",
     kind,
@@ -115,11 +115,11 @@ async function checkQuickRenewal(card: Script, kind: "image" | "video") {
   assert.ok(click && previewError);
   await click();
   assert.deepEqual(structuredClone(calls), [
-    ["show_quick_result", { task_id: task.task_id, media_type: kind }],
+    ["show_quick_result", { job_id: task.job_id, media_type: kind }],
   ]);
   assert.deepEqual(fetched, [fresh]);
   assert.deepEqual(saved, [
-    `soldy-${task.task_id}-1.${kind === "video" ? "mp4" : "png"}`,
+    `soldy-${task.job_id}-1.${kind === "video" ? "mp4" : "png"}`,
   ]);
   await previewError();
   assert.equal(element.src, fresh);
@@ -185,11 +185,34 @@ try {
     assert.equal(tool.annotations?.readOnlyHint, true, name);
     assert.equal(tool._meta?.["openai/outputTemplate"], undefined, name);
   }
+  for (const tool of tools) {
+    assert.doesNotMatch(
+      JSON.stringify(tool.inputSchema),
+      /"task_ids?"/,
+      tool.name,
+    );
+  }
   for (const name of ["get_models", "get_quote", "get_tasks", "jobs_wait"]) {
     const tool = tools.find((t) => t.name === name);
     assert.ok(tool, `Missing packaged tool ${name}`);
     assert.equal(tool.annotations?.readOnlyHint, true, name);
-    assert.ok(tool.inputSchema.required?.includes("media_type"), name);
+    if (name === "get_quote" || name === "get_models") {
+      assert.ok(tool.inputSchema.properties?.type);
+      assert.ok(tool.inputSchema.properties?.media_type);
+      assert.ok(
+        tool.inputSchema.properties[
+          name === "get_quote" ? "params" : "model_id"
+        ],
+      );
+      const invalid = await client.callTool({ name, arguments: {} });
+      assert.equal(invalid.isError, true);
+    } else
+      assert.ok(
+        tool.inputSchema.required?.includes(
+          name === "jobs_wait" ? "jobs" : "media_type",
+        ),
+        name,
+      );
     assert.equal(tool._meta?.["openai/outputTemplate"], undefined, name);
   }
   const models = tools.find((tool) => tool.name === "get_models");
@@ -234,6 +257,35 @@ try {
     execFileSync("unzip", ["-p", pluginArchive, helper]),
     readFileSync(join(root, helper)),
   );
+  const standalone = join(temp, "clawhub");
+  execFileSync("unzip", [
+    "-q",
+    pluginArchive,
+    "skills/soldy/scripts/*",
+    "-d",
+    standalone,
+  ]);
+  for (const cwd of [installed, standalone]) {
+    // Use plain Node so the source checkout's TS loader cannot mask missing files.
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import assert from "node:assert/strict";
+      import { planPlatformEdits } from "./${helper}";
+      const before = 'estimate_audio_cost({"params":{"model":"demo","prompt":"hello","voice_id":"demo","voice_type":"preset"}})';
+      const preview = files => planPlatformEdits(
+        {"SKILL.md":before, ...files},
+        [{file:"SKILL.md", line:1, before}], ["get_quote"]);
+      assert.equal(preview({}).edits.length, 1);
+      assert.equal(preview({"example.html":"https://example.invalid/a?v=1&#38;Signature=dummy"}).edits.length, 0);
+    `,
+      ],
+      { cwd },
+    );
+  }
   for (const file of [
     "SKILL.md",
     "references/marketing.md",

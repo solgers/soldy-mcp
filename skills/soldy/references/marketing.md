@@ -1,6 +1,6 @@
 # Marketing Studio
 
-Use product assets and the user's goal to match a published ad template. Templates determine required assets and Hook support. Use [Recast Studio](recast.md) for a clip remake only when the user explicitly requests that Studio; otherwise use supported general media capabilities.
+Use product assets and the user's goal to match a published ad template. Templates determine required assets and Hook support. Use [Recast Studio](recast.md) for a clip remake only after the user enters `/recast`. Otherwise use supported general media capabilities.
 
 ## Choose a template
 

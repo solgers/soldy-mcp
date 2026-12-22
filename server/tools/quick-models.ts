@@ -11,6 +11,7 @@ import {
   modelPurpose,
   recommendQuickModel,
 } from "./quick-recommendations.js";
+import { frameRoute, publicMode, requestedModel } from "./visual-input.js";
 
 export interface ModelParam {
   key: string;
@@ -37,6 +38,7 @@ type Params = Array<ModelParam | null> | null;
 
 export interface QuickModel<P = ModelParam[]> {
   id: string;
+  aliases?: string[];
   label: string;
   provider: string;
   description?: string;
@@ -63,8 +65,10 @@ export async function quickModels(
   );
   if (result.code !== 0 || !Array.isArray(result.data))
     throw new Error(formatApiError(result));
+  const canonical = new Set(result.data.map((m) => m.id));
   return result.data.map((m) => ({
     ...m,
+    aliases: m.aliases?.filter((alias) => !canonical.has(alias)),
     params: settings(m.params, m.provider),
     input_profiles: m.input_profiles?.map((p) => ({
       ...p,
@@ -88,8 +92,13 @@ export async function queryQuickModels(
   query: QuickQuery,
   {
     requireMask = false,
+    discoverReferences = false,
     registry,
-  }: { requireMask?: boolean; registry?: QuickModel[] } = {},
+  }: {
+    requireMask?: boolean;
+    discoverReferences?: boolean;
+    registry?: QuickModel[];
+  } = {},
 ) {
   const entries = registry ?? (await quickModels(client, query.media_type));
   const selected = query.model
@@ -97,7 +106,12 @@ export async function queryQuickModels(
     : entries;
   if (query.model && !selected.length)
     throw new Error("Unknown Quick model. Omit model to list available IDs.");
-  return filterQuickModels(selected, query, requireMask);
+  return filterQuickModels(
+    selected,
+    query,
+    requireMask,
+    discoverReferences ? publicMode : undefined,
+  );
 }
 
 function describe(param: ModelParam, profileMode?: string) {
@@ -145,7 +159,8 @@ export function modelCatalog(
   ].some((key) => settings.has(key));
   // Translate the REST registry key only for the full MCP catalog.
   function publicParams(params: ModelParam[]) {
-    if (media !== "image") return params;
+    if (media === "video") return params;
+
     return params.map((p) => {
       const { num_images, ...when } = p.when ?? {};
       return {
@@ -180,11 +195,31 @@ export function modelCatalog(
       when,
       params: publicParams(params),
     }));
+    const aliases = m.aliases ?? [];
+    const operations = m.modes ?? [];
+    const frames = [];
+    if (
+      media === "video" &&
+      !query.inputs?.video &&
+      !query.inputs?.audio &&
+      !query.files?.some((file) => file.kind !== "image")
+    ) {
+      const count =
+        query.files?.length ?? (query.inputs && (query.inputs.image ?? 0));
+      for (const roles of [["start_image"], ["start_image", "end_image"]]) {
+        if (count !== undefined && count !== roles.length) continue;
+        const route = frameRoute(m, roles.length === 2);
+        if (route) frames.push({ roles, operation: route.mode });
+      }
+    }
     return {
       id: m.id,
+      ...(aliases.length && { aliases }),
       label: m.label,
       provider: m.provider,
-      modes: m.modes ?? [],
+      modes: [...new Set(operations.map(publicMode))],
+      ...(media === "video" && { operations }),
+      ...(frames.length && { frame_inputs: frames }),
       description,
       ...(purpose && !description.includes(purpose) && { purpose }),
       badge: m.badge,
@@ -205,9 +240,9 @@ export function modelCatalog(
   if (preferred > 0) models.unshift(...models.splice(preferred, 1));
   const lines = [
     media === "video"
-      ? "Quick video. Pass requested output seconds as top-level duration in create_video. Defaults apply only when unspecified. Match the requested length to a range or discrete choice for the selected mode and reference inputs. Never shorten silently. File duration limits apply to inputs only. Omit duration where it is not listed."
-      : "Quick image. Pass count at the top level of get_quote and create_image. Use only quantities supported by the selected mode.",
-    "Use id as model. Put files in input_assets, named tool fields at the top level and other settings in parameters. Values in brackets are discrete. Only use a parameter when its mode and conditions match. Account limits may further restrict these model capabilities.",
+      ? "Quick video. Use references for text, ordinary references or exact frame inputs listed below. Parameter restrictions refer to Quick operations. Pass requested output seconds as params.duration in create_video. Defaults apply only when unspecified. Match the requested length to a range or discrete choice for the selected mode and reference inputs. Never shorten silently. File duration limits apply to inputs only. Omit duration where it is not listed."
+      : "Quick image. Use params.count in get_quote and create_image. Use only quantities supported by the selected mode.",
+    "For quotes and generation put model, mode and all supported controls directly in params. Use params.medias or params.input_assets for references. Values in brackets are discrete. Only use a parameter when its mode and conditions match. Account limits may further restrict these model capabilities.",
   ];
   if (recommendation.recommended_model_id)
     lines.push(
@@ -222,6 +257,13 @@ export function modelCatalog(
     lines.push(
       `\n${model.label} (id=${model.id}, provider=${model.provider}) modes: ${model.modes.join(", ")}`,
     );
+    if (model.operations)
+      lines.push(`Quick operations: ${model.operations.join(", ")}`);
+    for (const frame of model.frame_inputs ?? [])
+      lines.push(
+        `references: ${frame.roles.join(" + ")} -> ${frame.operation}`,
+      );
+    if (model.aliases) lines.push(`Aliases: ${model.aliases.join(", ")}`);
     if (model.config_version != null)
       lines.push(`Config version ${model.config_version}`);
     if (model.badge) lines.push(`Badge: ${model.badge}`);
@@ -255,4 +297,36 @@ export function modelCatalog(
       ...(exclusions && { exclusions }),
     },
   };
+}
+
+// Read one catalog per media type for this request. Never share aliases across workspaces.
+export async function requestCatalog(
+  client: SoldyAPIClient,
+  input: Record<string, unknown>,
+): Promise<{
+  media_type: "image" | "video" | "audio";
+  registry: QuickModel[];
+}> {
+  if (input.media_type && input.type && input.media_type !== input.type)
+    throw new Error("Conflicting media types.");
+  const type = input.media_type ?? input.type;
+  if (type === "audio") return { media_type: type, registry: [] };
+  if (type === "image" || type === "video")
+    return { media_type: type, registry: await quickModels(client, type) };
+  const first = Array.isArray(input.requests) ? input.requests[0] : input;
+  const id = requestedModel(first);
+  if (typeof id !== "string") throw new Error("Specify media_type or type.");
+  const media: ("image" | "video")[] = ["image", "video"];
+  const catalogs = await Promise.all(
+    media.map(async (media_type) => ({
+      media_type,
+      registry: await quickModels(client, media_type),
+    })),
+  );
+  const matches = catalogs.filter((c) =>
+    c.registry.some((m) => m.id === id || m.aliases?.includes(id)),
+  );
+  if (!matches[0] || matches.length !== 1)
+    throw new Error("Specify media_type or type for this model.");
+  return matches[0];
 }

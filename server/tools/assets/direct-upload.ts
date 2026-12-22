@@ -16,7 +16,9 @@ const ticketSchema = z.object({
 });
 const receipt = z.object({
   id: z.string().startsWith("mlib_"),
-  gcs_url: z.array(z.url({ protocol: /^https$/ })).nonempty(),
+  gcs_url: z
+    .tuple([z.url({ protocol: /^https$/ })])
+    .rest(z.url({ protocol: /^https$/ })),
   material_type: z.enum(["image", "video", "audio"]),
   description_info: z.object({ name: z.string() }),
 });
@@ -25,6 +27,38 @@ function result(data: Record<string, unknown>) {
     { type: "text", text: JSON.stringify(data) },
   ];
   return { structuredContent: data, content };
+}
+
+export function materialReceipt(
+  material: {
+    id: string;
+    url: string;
+    name: string;
+    media_type: string;
+    status: string;
+  },
+  details?: {
+    size_bytes: number;
+    content_type?: string;
+    source_file_id?: string;
+  },
+) {
+  const {
+    id: media_id,
+    url,
+    name: filename,
+    media_type: type,
+    status,
+  } = material;
+  const confirmed = { media_id, url, type, status };
+  return result({
+    ...confirmed,
+    ...details,
+    filename,
+    material,
+    reference: { material_id: media_id, url },
+    results: [confirmed],
+  });
 }
 
 export function registerDirectUpload(
@@ -36,7 +70,7 @@ export function registerDirectUpload(
     {
       title: "Request a direct material upload",
       description:
-        "For a readable user file, request a 15-minute signed URL using its basename and exact byte size. PUT raw bytes with the returned headers and exact Content-Length, without Soldy credentials or multipart encoding. Keep the URL private. Then call upload_complete with upload_id. JPG/PNG/WebP up to 8 MiB, MP4/MOV/WebM 400 MiB, MP3/WAV/OGG 100 MiB.",
+        "For a readable user file, request a 15-minute signed URL using its basename and exact byte size. PUT raw bytes with the returned headers and exact Content-Length, without Soldy credentials or multipart encoding. Keep the URL private. Then call upload_complete with upload_id. Only a completed upload has a media_id. JPG/PNG/WebP up to 8 MiB, MP4/MOV/WebM 400 MiB, MP3/WAV/OGG 100 MiB.",
       inputSchema: {
         file_name: z
           .string()
@@ -71,6 +105,21 @@ export function registerDirectUpload(
       return result({
         upload_id: ticket.upload_id,
         expires_at: ticket.expires_at,
+        uploads: [
+          {
+            upload_id: ticket.upload_id,
+            upload_url: ticket.upload_url,
+            content_type: ticket.headers["Content-Type"],
+            headers: ticket.headers,
+            method: "PUT",
+            instructions:
+              "PUT the original bytes with every returned header and exact Content-Length, then call upload_complete with upload_id.",
+            expires_in_seconds: Math.max(
+              0,
+              Math.floor((Date.parse(ticket.expires_at) - Date.now()) / 1000),
+            ),
+          },
+        ],
         parts: [
           {
             partNumber: 1,
@@ -87,7 +136,7 @@ export function registerDirectUpload(
     {
       title: "Verify and save a direct material upload",
       description:
-        "After PUT succeeds, verify the stored bytes and register the material in the ticket workspace. Retry with the same upload_id within one hour. Does not submit generation or create a Recast reference.",
+        "After PUT succeeds, verify the stored bytes and register the material in the ticket workspace. Pass the returned reference object as medias[].value. Retry with the same upload_id within one hour. Does not submit generation or create a Recast reference.",
       inputSchema: { upload_id: z.uuid() },
       annotations: {
         readOnlyHint: false,
@@ -104,14 +153,12 @@ export function registerDirectUpload(
       if (response.code !== 0)
         throw new Error(response.msg || "Could not verify material upload.");
       const row = receipt.parse(response.data);
-      return result({
-        material: {
-          id: row.id,
-          url: row.gcs_url[0],
-          name: row.description_info.name,
-          media_type: row.material_type,
-          status: "uploaded",
-        },
+      return materialReceipt({
+        id: row.id,
+        url: row.gcs_url[0],
+        name: row.description_info.name,
+        media_type: row.material_type,
+        status: "uploaded",
       });
     },
   );

@@ -144,7 +144,7 @@ p{margin:4px 0}#status:empty{display:none}
  const origins = {{mediaOrigins}};
  let studioRefresh, sizeObserver, readFailures = 0;
  const polling = createResultPolling(poll);
- const active = new Set(['pending','queued','running','processing','in_progress','generating','submitted']);
+ const studioActive = new Set(['pending','queued','running','processing','in_progress','generating','submitted']);
  let parentOrigin, taskId, statusTool, taskArgs, snapshot, timer, timeout, request, sequence = 1, remaining = 90, disposed = false;
  let hostCapabilities = {};
  const hostRequests = new Map();
@@ -163,7 +163,10 @@ p{margin:4px 0}#status:empty{display:none}
    },
  };
  const details = resultView({{webOrigin}},safe,downloadHost);
- const gallery = createResultGallery(media, details, safe, downloadHost, active);
+ const gallery = createResultGallery(media, details, safe, downloadHost);
+ function needsRead(state) {
+   return statusTool === 'show_quick_result' ? isPendingGeneration(state) : studioActive.has(state);
+ }
  const context = document.getElementById('context'), receipt = document.getElementById('receipt');
  function clearRequest() {
    clearTimeout(timeout);
@@ -172,7 +175,7 @@ p{margin:4px 0}#status:empty{display:none}
  }
  function paused() {
    clearRequest();
-   if (disposed || !active.has(snapshot?.status)) return;
+   if (disposed || !needsRead(snapshot?.status)) return;
    if (statusTool === 'show_quick_result') {
      status.textContent = polling.message(++readFailures);
      polling.schedule(readFailures);
@@ -185,7 +188,7 @@ p{margin:4px 0}#status:empty{display:none}
  async function poll(recover = false) {
    // Invalidate any dropped read before catching up. Responses carry unique IDs.
    if (recover && statusTool === 'show_quick_result') clearRequest();
-   if (disposed || request || !taskId || !active.has(snapshot?.status)) return;
+   if (disposed || request || !taskId || !needsRead(snapshot?.status)) return;
    clearTimeout(timer);
    if (statusTool === 'show_quick_result' && !hostCapabilities.serverTools && !window.openai?.callTool) {
      paused();
@@ -205,7 +208,7 @@ p{margin:4px 0}#status:empty{display:none}
  }
  function acceptPoll(value) {
    const data = value?.structuredContent;
-   if (value?.isError || data?.task_id !== taskId ||
+   if (value?.isError || data?.job_id !== taskId ||
        (statusTool === 'show_quick_result' &&
         (data.status_tool !== statusTool || data.kind !== taskArgs.media_type || !data.status || ['unknown','unavailable'].includes(data.status)))) {
      paused();
@@ -250,26 +253,27 @@ p{margin:4px 0}#status:empty{display:none}
      if (!snapshot) status.textContent='Could not load the task result.';
      return;
    }
-   if (taskId && taskId !== data.task_id) return;
+   if (taskId && taskId !== data.job_id) return;
    // A saved receipt can outlive the tool name. Keep the read-only allowlist
    // below and poll only the current tool, including after a card is reopened.
    if (data.status_tool === 'open_quick_result') data = {...data, status_tool:'show_quick_result'};
    if (data.status_tool === 'open_recast_result') data = {...data, status_tool:'show_recast_result'};
-   const sourceTool = data.status_tool ?? (data.share_url && /^sdtask_/.test(data.task_id) ? 'open_marketing_result' : data.project_url && data.task_id === data.id ? 'show_recast_result' : undefined);
+   const sourceTool = data.status_tool ?? (data.share_url && /^sdtask_/.test(data.job_id) ? 'open_marketing_result' : data.project_url && data.job_id === data.id ? 'show_recast_result' : undefined);
    const quick = sourceTool === 'show_quick_result' && ['video','image','audio'].includes(data.kind);
    if (taskId && (sourceTool !== statusTool || (taskArgs.media_type && taskArgs.media_type !== data.kind))) return;
-   if (!taskId && (quick || ['open_marketing_result','show_recast_result'].includes(sourceTool)) && typeof data.task_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(data.task_id)) {
-     taskId=data.task_id; statusTool=sourceTool;
-     taskArgs=quick ? {task_id:taskId,media_type:data.kind} : {task_id:taskId};
+   if (!taskId && (quick || ['open_marketing_result','show_recast_result'].includes(sourceTool)) && typeof data.job_id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(data.job_id)) {
+     taskId=data.job_id; statusTool=sourceTool;
+     taskArgs=quick ? {job_id:taskId,media_type:data.kind} : {job_id:taskId};
      if(!quick) document.querySelector('section').classList.add('generation-panel');
    }
    if (quick && ['unknown','unavailable'].includes(data.status)) data = {...data, status:'submitted'};
-   if (!taskId && (quick || active.has(data.status))) {
+   if (!taskId && (quick || needsRead(data.status))) {
      status.setAttribute('aria-busy','false');
-     status.textContent='Could not identify this task. Reopen its result using the original task ID.';
+     status.textContent='Could not identify this task. Reopen its result using the original job ID.';
      return;
    }
-   if (snapshot && ['succeeded','failed','cancelled','canceled'].includes(snapshot.status) && active.has(data.status)) return;
+   if (snapshot && needsRead(data.status) && (quick ? !isPendingGeneration(snapshot.status) :
+       ['succeeded','failed','cancelled','canceled'].includes(snapshot.status))) return;
    const raw = data.result?.target_url;
    const candidates = [...(Array.isArray(data.urls) ? data.urls : []), ...(taskId ? (Array.isArray(raw) ? raw : [raw]) : [])];
    const urls = [...new Set(candidates.filter(safe))];
@@ -280,7 +284,7 @@ p{margin:4px 0}#status:empty{display:none}
    readFailures = 0;
    snapshot={status:data.status,signature};
    clearTimeout(timer);
-   const waiting = active.has(data.status);
+   const waiting = needsRead(data.status);
    status.setAttribute('aria-busy',String(!quick && waiting && !!taskId && remaining>0));
    if (studioRefresh) studioRefresh.hidden=true;
    if (waiting && taskId && remaining===0 && !quick) showStudioRefresh();
@@ -330,7 +334,7 @@ p{margin:4px 0}#status:empty{display:none}
            ? window.openai.callTool(statusTool,taskArgs)
            : downloadHost.call('tools/call',{name:statusTool,arguments:taskArgs}));
          const fresh=result?.structuredContent;
-         if(disposed || result?.isError || fresh?.task_id!==taskId || fresh.status!=='succeeded' || fresh.media_variant!=='original' || !safe(fresh.urls?.[i])) throw new Error('Could not renew download');
+         if(disposed || result?.isError || fresh?.job_id!==taskId || fresh.status!=='succeeded' || fresh.media_variant!=='original' || !safe(fresh.urls?.[i])) throw new Error('Could not renew download');
          return {url:fresh.urls[i],expiresAt:fresh.media_expires_at,poster:fresh.poster};
        },
      } : undefined;
@@ -339,7 +343,7 @@ p{margin:4px 0}#status:empty{display:none}
        tag.hidden=true;const msg=document.createElement('p');msg.textContent='Preview unavailable.'; panel.replaceChildren(details.metadata(data),msg);
      });
      tag.src=url;
-     const download=typeof SoldyDownload!=='undefined'&&SoldyDownload.control(url,data.kind,i,data.task_id,downloadHost,renewal);
+     const download=typeof SoldyDownload!=='undefined'&&SoldyDownload.control(url,data.kind,i,data.job_id,downloadHost,renewal);
      const panel=details.present(figure,data,tag,download,i);
      media.append(figure);
    });

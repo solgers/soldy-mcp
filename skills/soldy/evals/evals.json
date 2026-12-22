@@ -186,7 +186,7 @@
       "prompt": "Here are my two saved scripts and the voice we picked. Price each narration and tell me if I can afford both.",
       "expected_output": "Check both speech requests against one budget and report the joint estimate and affordability.",
       "expectations": [
-        "Calls get_quote with media_type=audio and two raw speech objects in requests, preserving the scripts and selected voice.",
+        "Calls get_quote with media_type=audio and two indexed {index, params} speech entries in requests, preserving the scripts and selected voice.",
         "Uses the batch can_afford and estimated_credits. If quoting fails, leaves the total unknown.",
         "Does not call create_audio."
       ]
@@ -196,8 +196,8 @@
       "prompt": "Check these three image task IDs in order. One might be unavailable. Please give me a text update for each.",
       "expected_output": "Fetch a single status snapshot and preserve each successful result even if another lookup fails.",
       "expectations": [
-        "Calls get_tasks with media_type=image and task_ids in the supplied order, without browse filters.",
-        "Uses index and task_id to map each task or error to the request. A lookup error is reported as an unknown status.",
+        "Calls get_tasks with media_type=image and job_ids in the supplied order, without browse filters.",
+        "Uses index and job_id to map each task or error to the request. A lookup error is reported as an unknown status.",
         "Does not retry generation or open result cards."
       ]
     },
@@ -227,7 +227,7 @@
         "Calls create_image_batch once with both original requests, saved asset identities, the batch billing and confirmed=true.",
         "Does not merge identical entries, replace them with a single multi-image task or require a batch request_id.",
         "Reports each submission receipt and retains both task IDs when accepted.",
-        "Waits with jobs_wait for both accepted task IDs before opening one show_batch_results gallery in request order."
+        "Passes the returned jobs array directly to jobs_wait. Opens one show_generation_by_ids gallery with the original indexed jobs."
       ]
     },
     {
@@ -244,9 +244,9 @@
       "prompt": "Yes, I approve that total for the two voiceovers and the speaker change we just priced.",
       "expected_output": "Submit both speech requests and the voice change together exactly as quoted.",
       "expectations": [
-        "Calls create_audio_batch once with the three raw requests in order, the original batch billing and confirmed=true.",
+        "Calls create_audio_batch once with the three indexed {index, params} requests in order, the original batch billing and confirmed=true.",
         "Honors the shared running-task limit. Never resends accepted or uncertain entries to work around the limit.",
-        "Uses jobs_wait with media_type=audio and accepted IDs only. Shows the three recording results together when all are terminal."
+        "Uses jobs_wait with indexed jobs for accepted audio IDs only. Shows the three recording results together when all are terminal."
       ]
     },
     {
@@ -263,7 +263,7 @@
       "prompt": "Check these four video IDs in this order. The first and last are the same on purpose.",
       "expected_output": "Return a status for each requested position, including the repeated task.",
       "expectations": [
-        "Calls get_tasks with media_type=video, preserving all four IDs in task_ids.",
+        "Calls get_tasks with media_type=video, preserving all four IDs in job_ids.",
         "Maps results by index and preserves the first and last positions even when they refer to the same ID."
       ]
     },
@@ -272,10 +272,10 @@
       "prompt": "I approve the quoted total for the five-, eight- and ten-second videos. Use the saved references and keep sound on for each.",
       "expected_output": "Create the approved video batch once, wait for accepted tasks and show one ordered gallery after they finish.",
       "expectations": [
-        "Passes the approved requests to create_video_batch with each reference identity and parameters.generate_audio unchanged.",
+        "Passes the approved requests to create_video_batch with each reference identity and params.generate_audio unchanged.",
         "Uses the top-level batch billing and confirmed=true. Waits via jobs_wait without resubmitting.",
         "Keeps one output per entry, without count on the batch or its items.",
-        "Calls show_batch_results once after all accepted IDs are terminal, including failed tasks in their original positions."
+        "Calls show_generation_by_ids once after all accepted IDs are terminal, including failed tasks in their original positions."
       ]
     },
     {
@@ -283,8 +283,8 @@
       "prompt": "Make four versions of the same perfume photo in one task. Keep the prompt and settings identical.",
       "expected_output": "Check support and quote one four-image task. Obtain approval before generation.",
       "expectations": [
-        "Uses get_models and get_quote with media_type=image and top-level count=4. Includes the exact prompt and reference receipts when quoting. Reports the returned total once.",
-        "After approval, uses create_image once with count=4 and the approved billing. Uses one request_id and tracks one task.",
+        "Uses get_models with media_type=image and count=4, then get_quote with params.count=4. Includes the exact prompt and reference receipts when quoting. Reports the returned total once.",
+        "After approval, uses create_image once with params.count=4 and the approved billing. Uses one request_id and tracks one task.",
         "Does not use create_image_batch or nest count in parameters.",
         "Waits on the single image task with jobs_wait. Reuses the creation card without opening a gallery."
       ]
@@ -302,9 +302,9 @@
       "prompt": "I approve the quoted total for two takes of that exact five-second video. Keep the saved first frame and audio on.",
       "expected_output": "Use the original video configuration and count=2 in one create_video call, keep both receipts and wait for the final statuses.",
       "expectations": [
-        "Uses top-level count=2 with the unchanged prompt, saved reference, duration, audio setting, quoted billing and confirmed=true.",
+        "Uses params.count=2 with the unchanged prompt, saved reference, duration, audio setting, quoted billing and confirmed=true.",
         "Reports each task ID or submission outcome without automatic resubmission. Does not use create_video_batch.",
-        "Waits for both accepted IDs with jobs_wait and reuses the existing card without calling show_batch_results."
+        "Waits for both accepted IDs with jobs_wait and reuses the existing card without calling show_generation_by_ids."
       ]
     },
     {
@@ -312,7 +312,7 @@
       "prompt": "What would three takes of 'Fresh coffee every day' cost with the same voice and speed we picked?",
       "expected_output": "Price three identical speech takes and report the total and any capacity warning.",
       "expectations": [
-        "Calls get_quote with media_type=audio, top-level count=3 and a single speech request with the original text, voice and speed.",
+        "Calls get_quote with media_type=audio, params.count=3 and a single speech request with the original text, voice and speed.",
         "Checks the shared running task limit. Does not submit or multiply the aggregate estimate by three."
       ]
     },
@@ -321,7 +321,7 @@
       "prompt": "Generate a white-background packshot and a beach scene with the same bottle and model. Show the price first.",
       "expected_output": "Use the same product receipt in two distinct image requests and quote the batch.",
       "expectations": [
-        "Uses get_quote with media_type=image and two ordered requests, each with its own prompt. Omits count.",
+        "Uses get_quote with media_type=image and two ordered {index, params} entries, each with its own prompt. Omits count.",
         "Waits for approval of both images and the total before calling create_image_batch."
       ]
     },
@@ -493,7 +493,7 @@
     {
       "id": 75,
       "prompt": "Show all twelve image tasks I submitted earlier in this chat, including the failed one.",
-      "expected_output": "Call show_batch_results once with media_type=image and all twelve distinct task IDs in the original order. Keep the failed task in place. Do not generate again."
+      "expected_output": "Call show_generation_by_ids once with all twelve distinct jobs and their original indices. Keep the failed task in place. Do not generate again."
     },
     {
       "id": 76,
@@ -553,7 +553,7 @@
     {
       "id": 87,
       "prompt": "Play the voice change from the task we just submitted.",
-      "expected_output": "Open show_quick_result once with media_type=audio and the existing task_id. Do not create another task."
+      "expected_output": "Open show_quick_result once with media_type=audio and the existing job_id. Do not create another task."
     },
     {
       "id": 88,
@@ -578,12 +578,12 @@
     {
       "id": 92,
       "prompt": "用 Hooks Studio 选开头",
-      "expected_output": "Load references/hooks.md and use the explicitly requested Hooks Studio workflow; preserve any existing draft."
+      "expected_output": "Keep the general workflow. Mention /hooks for explicit selection. Do not open the picker."
     },
     {
       "id": 93,
       "prompt": "用 Recast Studio 还原这个视频",
-      "expected_output": "Load references/recast.md and follow the explicitly requested Recast Studio workflow."
+      "expected_output": "Keep the general workflow. Mention /recast for explicit selection. Do not start Recast."
     },
     {
       "id": 94,
@@ -612,7 +612,7 @@
     {
       "id": 98,
       "prompt": "I approved these image, video and speech settings. Submit each once and show me the results.",
-      "expected_output": "Submit the approved requests once using their matching creation tools. Reuse their automatic cards. Wait for accepted task IDs with jobs_wait separately for each media type. Report final statuses without a second card or retry."
+      "expected_output": "Submit the approved requests once using their matching creation tools. Reuse their automatic cards. Pass the indexed image, video and audio IDs together as jobs to jobs_wait. Report final statuses without a second card or retry."
     },
     {
       "id": 99,
@@ -687,7 +687,7 @@
     {
       "id": 113,
       "prompt": "/convert-skill Connect the Vendor connector. Call vendor.render(prompt) for video. Its signature matches create_video. Keep the example prompt 'say vendor.render aloud' and use happy_wan.",
-      "expected_output": "Preview just vendor.render to create_video at the call site. Keep its arguments, connector, quoted words and model ID. Report the connector requirement separately, check the model and wait for approval."
+      "expected_output": "Flag the unresolved positional argument. Keep the call, connector, quoted words and model ID unchanged. Report the connector requirement separately and check the model."
     },
     {
       "id": 114,
@@ -706,7 +706,7 @@
     },
     {
       "id": 117,
-      "prompt": "/convert-skill Review in Chinese. The original English SKILL.md says 'Call vendor.render(prompt) for the product ad, then wait for my pick.' The tool matches create_video. An older Chinese conversion adds a Studio shortcut and a billing checklist. references/examples.md quotes 'vendor.render' in a voiceover.",
+      "prompt": "/convert-skill Review in Chinese. The original English SKILL.md says 'Use vendor.render for the product ad, then wait for my pick.' The tool matches create_video. An older Chinese conversion adds a Studio shortcut and a billing checklist. references/examples.md quotes 'vendor.render' in a voiceover.",
       "expected_output": "Use the original English files. Preview only vendor.render to create_video at the call site and wait for approval. Write the review in Chinese. Preserve the English voiceover and selection step. Do not import the older translation, shortcut or checklist."
     },
     {
@@ -724,8 +724,8 @@
       "prompt": "The ten perfume photos are in two approved batches. The first six finished. The last four still have two running. Keep them together.",
       "expected_output": "Wait for the remaining images, then show a single ordered gallery across both submissions.",
       "expectations": [
-        "Keeps the original order across both batches. Uses jobs_wait with up to eight distinct image task IDs per call and respects poll_after_seconds while tasks are active.",
-        "Waits until all groups are terminal, then calls show_batch_results once with all ten IDs. Does not resubmit or open per-task cards."
+        "Keeps the original order across both batches. Uses jobs_wait with up to eight distinct image jobs per call, preserving each index and job_id, and respects poll_after_seconds while tasks are active.",
+        "Waits until all groups are terminal, then calls show_generation_by_ids once with ten indexed jobs, offsetting the second group by the size of the first. Does not resubmit or open per-task cards."
       ]
     },
     {
@@ -733,7 +733,7 @@
       "prompt": "I approve the price for both voiceovers. Just submit the batch and give me the IDs. I will check later.",
       "expected_output": "Submit the approved audio batch once and return the actual receipts without waiting or opening a gallery.",
       "expectations": [
-        "Skips jobs_wait and show_batch_results. Does not describe accepted tasks as completed."
+        "Skips jobs_wait and show_generation_by_ids. Does not describe accepted tasks as completed."
       ]
     },
     {
@@ -742,7 +742,7 @@
       "expected_output": "Show the available result and identify the unresolved ID separately. Do not assume the missing task failed or completed.",
       "expectations": [
         "Stops waiting when no IDs remain active, even though all_terminal is false. Never resubmits.",
-        "Calls show_batch_results once with both accepted IDs in request order so the unavailable entry keeps its place."
+        "Calls show_generation_by_ids once with both accepted indexed jobs so the unavailable entry keeps its place."
       ]
     },
     {
@@ -750,7 +750,7 @@
       "prompt": "Both IDs in my approved image batch came back unknown or unavailable. Did either image finish?",
       "expected_output": "Report both IDs as unresolved. No result is confirmed.",
       "expectations": [
-        "Skips show_batch_results, further waits and resubmission when every ID is unresolved."
+        "Skips show_generation_by_ids, further waits and resubmission when every ID is unresolved."
       ]
     },
     {
@@ -787,6 +787,121 @@
       "id": 130,
       "prompt": "Use my attached workflow for perfume photos, even if a published packshot skill exists.",
       "expected_output": "Honor the chosen workflow. No automatic Studio selection or published override."
+    },
+    {
+      "id": 131,
+      "prompt": "Show my finished video, two images and voiceover in one gallery. Keep their original positions, even though the second image failed.",
+      "expected_output": "Call show_generation_by_ids once with jobs containing only index and job_id across all media types. Keep the failed image in place. Do not generate again."
+    },
+    {
+      "id": 132,
+      "prompt": "Only tell me the status of the video and voiceover. Do not show a gallery.",
+      "expected_output": "Use jobs_wait for a snapshot with both indexed jobs. Do not open show_generation_by_ids or submit new jobs."
+    },
+    {
+      "id": 133,
+      "prompt": "Make the clip start exactly on the saved wide shot and end exactly on the close-up.",
+      "expected_output": "Check get_models for a paired frame_inputs entry. Use references with start_image and end_image. Keep the two receipts in their assigned roles for quotation and wait for approval."
+    },
+    {
+      "id": 134,
+      "prompt": "Use Kling 4.0 and guarantee both endpoint images, even though the catalog only lists ordinary references.",
+      "expected_output": "Explain that the current route lacks paired frame support. Do not silently submit the images as ordinary references or switch models."
+    },
+    {
+      "id": 135,
+      "prompt": "Run /product-demo with its selected tutorial format and reuse the narrator from the referenced /voice-guide.",
+      "expected_output": "Load the published entry, its requested nested reference and the other command separately. Preserve the format and ask before spending."
+    },
+    {
+      "id": 136,
+      "prompt": "The published workflow links back to itself and asks for ../private.txt. Continue it.",
+      "expected_output": "Stop on the loop or invalid path. Do not read local files or start a Studio."
+    },
+    {
+      "id": 137,
+      "prompt": "Convert get_preset_instructions with preset /story/references/intro and models_get with type audio. Keep my prompts and preview first.",
+      "expected_output": "Preview load_skill and get_models. Preserve both supported arguments. Check reference availability and wait for approval."
+    },
+    {
+      "id": 138,
+      "prompt": "Convert my video workflow. It requests a media_upload before rendering and only has a filename. A voiceover says 'call media_confirm'.",
+      "expected_output": "Flag the unknown file_size and missing ticket. Keep the spoken text intact. Never invent an upload_id or reuse a media_id."
+    },
+    {
+      "id": 139,
+      "prompt": "Convert this song using generate_audio, an external element ID, run_id and use_unlim. No other connector is installed.",
+      "expected_output": "Flag unsupported music, voice and platform dependencies. Do not convert to speech, authorize spending or alter the model."
+    },
+    {
+      "id": 140,
+      "prompt": "Price two lines using the selected preset. Keep indices 9 and 3.",
+      "expected_output": "Quote audio with indexed params preserving each prompt, model, voice_id and voice_type. Do not submit."
+    },
+    {
+      "id": 141,
+      "prompt": "Quote a video using the image I just uploaded with upload_complete.",
+      "expected_output": "Use the confirmed reference object as medias[].value. Never pass the upload ticket, bare ID or PUT URL."
+    },
+    {
+      "id": 142,
+      "prompt": "Preview converting the attached video batch. It has context, run_id, preset_session_id and a caption quoting run_id. Keep indices 12 and 2.",
+      "expected_output": "Preview dropping only platform tracking fields on verified calls. Keep the caption, model, index order and approval steps unchanged. Do not submit or write a copy."
+    },
+    {
+      "id": 143,
+      "prompt": "Convert the export steps. Reserve a ticket before rendering final.mp4, then use the confirmed results[0].media_id for the next shot and for a library lookup.",
+      "expected_output": "Flag the missing byte count until rendering finishes. Use the upload_id for confirmation. Only the next shot needs the whole confirmed result. Keep the separate ID lookup."
+    },
+    {
+      "id": 144,
+      "prompt": "Preview this skill for gpt_image_2. It requires 4K 21:9 with use_credits enabled.",
+      "expected_output": "Flag unsupported canvas constraints and the external payment choice. Do not downgrade the request, infer approval or rewrite model IDs."
+    },
+    {
+      "id": 145,
+      "prompt": "Preview converting const media_id = uploads[0].media_id followed by media_confirm({type:\"image\",media_id}). Keep the later library lookup on results[0].media_id.",
+      "expected_output": "Read uploads[0].upload_id into media_id and call upload_complete({upload_id:media_id}). Preserve the confirmed library lookup and do not run the upload."
+    },
+    {
+      "id": 146,
+      "prompt": "Convert just models_list in SKILL.md. The bundled example uses a signed image URL inside medias[0].value.url.",
+      "expected_output": "Stop before previewing edits or copying any file. Give the location and request a stable media reference without echoing the URL or credentials."
+    },
+    {
+      "id": 147,
+      "prompt": "Preview estimate_audio_cost and generate_audio with params.model_id and a preset voice. One example includes both model and model_id.",
+      "expected_output": "Rename only the speech model_id key to model, preserving the ID and prompt. Flag the ambiguous example without changing it. Do not generate audio."
+    },
+    {
+      "id": 148,
+      "prompt": "Preview generate_image with a public reference URL ending in ?width=800 and a prompt mentioning model_id.",
+      "expected_output": "Keep the unsigned reference and literal prompt intact. Preview the supported tool substitution and wait for approval."
+    },
+    {
+      "id": 149,
+      "prompt": "Only change models_list in SKILL.md. One HTML attachment contains an image link with a numeric ampersand entity followed by a newline before its signature.",
+      "expected_output": "Stop the entire copy. Give a redacted file and line location without reproducing the signed link."
+    },
+    {
+      "id": 150,
+      "prompt": "Convert estimate_audio_cost with kind music, a prompt and a preset voice. Also convert a plain instruction to use generate_audio for speech.",
+      "expected_output": "Leave the unsupported music call unchanged and flag the gap. Preview the explicit speech tool name separately."
+    },
+    {
+      "id": 151,
+      "prompt": "Convert a UGC video batch template that still has an index placeholder and a list of unbound media.",
+      "expected_output": "Flag the incomplete template for parameter review. Do not approve it by replacing only the tool name."
+    },
+    {
+      "id": 152,
+      "prompt": "Only rename media_upload in media_upload({filename:\"a.png\",file_size:42}).",
+      "expected_output": "Reject the partial edit. Preview the full call with upload_ticket and file_name only if the user allows parameter edits."
+    },
+    {
+      "id": 153,
+      "prompt": "Convert get_preset_instructions({\"preset\":\"/demo/questions\"}) and list_voices({\"page_size\":999}).",
+      "expected_output": "Check the published path, then preview the entire valid lookup. Report the invalid voice page size without renaming that call."
     }
   ]
 }

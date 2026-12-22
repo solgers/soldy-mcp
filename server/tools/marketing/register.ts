@@ -429,7 +429,7 @@ export function registerMarketingTools(
   if (client.authorizedWorkspaceId) return;
   const historyTool = server.tool(
     "get_marketing_generations",
-    "List Marketing Studio ad generation history, with pagination and optional status, project and Hook filters. Returns task IDs and share links. Use open_marketing_result for a task result; browsing never resubmits it.",
+    "List Marketing Studio ad generation history, with pagination and optional status, project and Hook filters. Returns job IDs and share links. Use open_marketing_result for a task result; browsing never resubmits it.",
     {
       page: z.number().int().optional(),
       page_size: z.number().int().optional(),
@@ -499,10 +499,10 @@ export function registerMarketingTools(
       }
       return {
         structuredContent: {
-          items: items.map((item) => ({
+          items: items.map(({ id, ...item }) => ({
             ...item,
-            task_id: item.id,
-            share_url: seedanceShareUrl(webUrl, item.id),
+            job_id: id,
+            share_url: seedanceShareUrl(webUrl, id),
           })),
           page: resp.page,
         },

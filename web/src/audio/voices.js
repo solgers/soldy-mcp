@@ -42,9 +42,11 @@
   async function select(button, voice) {
     if (disposed || sending || selected === button) return;
     stop();
-    const choice = results.model
-      ? { model: results.model, preset_voice_id: voice.id }
-      : { cloned_voice_id: voice.id };
+    const choice = {
+      ...(results.model && { model: results.model }),
+      voice_id: voice.id,
+      voice_type: results.model ? "preset" : "element",
+    };
     const prompt = `Continue the pending audio request with create_audio using the original text or recording and this voice.\n${JSON.stringify(choice)}`;
     sending = true;
     button.setAttribute("aria-busy", "true");

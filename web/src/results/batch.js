@@ -2,15 +2,6 @@
   const byId = (id) => document.getElementById(id);
   const grid = byId("grid");
   const notice = byId("notice");
-  const active = new Set([
-    "pending",
-    "queued",
-    "running",
-    "processing",
-    "in_progress",
-    "generating",
-    "submitted",
-  ]);
   let batch;
   let disposed = false;
   let currentSingle;
@@ -56,18 +47,13 @@
   // A submission receipt can say "succeeded" before it includes a URL.
   // Fetch its authorized result instead of briefly showing an empty preview.
   function receiptStatus(status) {
-    return active.has(status) ||
-      ["failed", "cancelled", "canceled"].includes(status)
-      ? status
-      : "submitted";
+    return !status ||
+      ["succeeded", "completed", "unknown", "unavailable"].includes(status)
+      ? "submitted"
+      : status;
   }
   function needsRead(item) {
-    return Boolean(
-      item.task_id &&
-        (active.has(item.status) ||
-          item.status === "unavailable" ||
-          item.status === "unknown"),
-    );
+    return Boolean(item.job_id && isPendingGeneration(item.status));
   }
   function ready() {
     schedule(needsInitialRead);
@@ -75,7 +61,7 @@
   function schedule(immediate = false) {
     if (disposed || reading) return;
     const waiting = currentSingle
-      ? active.has(currentSingle.status)
+      ? isPendingGeneration(currentSingle.status)
       : batch?.items.some(needsRead);
     if (!waiting) return polling.stop();
     if (readFailures) notice.textContent = polling.message(readFailures);
@@ -84,10 +70,10 @@
   function renderSingle(data) {
     if (
       !["image", "video", "audio"].includes(data.kind) ||
-      typeof data.task_id !== "string" ||
-      !/^[A-Za-z0-9_-]{1,100}$/.test(data.task_id) ||
+      typeof data.job_id !== "string" ||
+      !/^[A-Za-z0-9_-]{1,100}$/.test(data.job_id) ||
       (currentSingle &&
-        (data.task_id !== currentSingle.task_id ||
+        (data.job_id !== currentSingle.job_id ||
           data.kind !== currentSingle.kind))
     )
       return;
@@ -119,9 +105,9 @@
       currentSingle &&
       (!data?.kind ||
         data.submitted ||
-        data.task_id !== currentSingle.task_id ||
+        data.job_id !== currentSingle.job_id ||
         data.kind !== currentSingle.kind ||
-        !active.has(currentSingle.status))
+        !isPendingGeneration(currentSingle.status))
     )
       return;
     if (
@@ -140,7 +126,7 @@
           : "No task was submitted. Check the submission receipt.";
       return;
     }
-    if (data?.kind && data?.task_id) {
+    if (data?.kind && data?.job_id) {
       needsInitialRead = data.submitted === true;
       renderSingle(
         needsInitialRead || ["unknown", "unavailable"].includes(data.status)
@@ -157,26 +143,28 @@
     }
     const { media_type, items } = data ?? {};
     if (
-      !["image", "video", "audio"].includes(media_type) ||
+      !["image", "video", "audio", "mixed"].includes(media_type) ||
       !Array.isArray(items) ||
       !items.length ||
       items.length > 24 ||
       !items.every(
         (item, i) =>
           item?.index === i &&
-          ((typeof item.task_id === "string" &&
-            /^[A-Za-z0-9_-]{1,100}$/.test(item.task_id)) ||
-            (!item.task_id &&
+          (media_type !== "mixed" ||
+            ["image", "video", "audio"].includes(item.kind)) &&
+          ((typeof item.job_id === "string" &&
+            /^[A-Za-z0-9_-]{1,100}$/.test(item.job_id)) ||
+            (!item.job_id &&
               ["unknown", "submission_failed", "not_submitted"].includes(
                 item.status,
               ))),
       ) ||
-      new Set(items.filter((item) => item.task_id).map((item) => item.task_id))
-        .size !== items.filter((item) => item.task_id).length ||
+      new Set(items.filter((item) => item.job_id).map((item) => item.job_id))
+        .size !== items.filter((item) => item.job_id).length ||
       (batch &&
         (media_type !== batch.media_type ||
           items.length !== batch.items.length ||
-          items.some((item, i) => item.task_id !== batch.items[i].task_id)))
+          items.some((item, i) => item.job_id !== batch.items[i].job_id)))
     ) {
       failure("Could not load this batch.");
       return;
@@ -191,7 +179,7 @@
         if (previous && !needsRead(previous)) return previous;
         let status = item.status;
         if (status === "submitted") status = receiptStatus(item.task_status);
-        if (status === "unknown" && item.task_id) status = "unavailable";
+        if (status === "unknown" && item.job_id) status = "unavailable";
         return {
           ...inputs[inputs.length === 1 ? 0 : item.index],
           ...item,
@@ -240,13 +228,13 @@
           "show_quick_result",
           {
             media_type: currentSingle.kind,
-            task_id: currentSingle.task_id,
+            job_id: currentSingle.job_id,
           },
           controller.signal,
         );
         if (stale()) return;
         if (
-          data?.task_id !== currentSingle.task_id ||
+          data?.job_id !== currentSingle.job_id ||
           data.kind !== currentSingle.kind ||
           data.status_tool !== "show_quick_result" ||
           !data.status ||
@@ -261,24 +249,30 @@
         const submitted = batch.items.filter(needsRead);
         if (!submitted.length) return;
         const result = await readStatus(
-          "show_batch_results",
+          "show_generation_by_ids",
           {
-            media_type: batch.media_type,
-            task_ids: submitted.map((item) => item.task_id),
+            jobs: submitted.map(({ index, job_index, job_id }) => ({
+              index: job_index ?? index,
+              job_id,
+            })),
           },
           controller.signal,
         );
         if (stale()) return;
         if (
-          result.media_type !== batch.media_type ||
+          !Array.isArray(result.items) ||
           result.items?.length !== submitted.length ||
           result.items.some(
-            (item, i) => item.task_id !== submitted[i].task_id || !item.status,
+            (item, i) =>
+              item.job_id !== submitted[i].job_id ||
+              !item.status ||
+              item.kind !== (submitted[i].kind ?? batch.media_type) ||
+              item.job_index !== (submitted[i].job_index ?? submitted[i].index),
           )
         )
           throw Error("Invalid batch result");
         const updates = new Map(
-          result.items.map((item) => [item.task_id, item]),
+          result.items.map((item) => [item.job_id, item]),
         );
         // A partial lookup outage must not discard working previews or stop
         // polling the other entries. Back off when every lookup failed.
@@ -290,8 +284,8 @@
         render({
           media_type: batch.media_type,
           items: batch.items.map((item, index) =>
-            updates.has(item.task_id)
-              ? { ...updates.get(item.task_id), index }
+            updates.has(item.job_id)
+              ? { ...updates.get(item.job_id), index }
               : item,
           ),
         });
@@ -328,7 +322,6 @@
     resultView(resultWebOrigin, safe, bridge),
     safe,
     bridge,
-    active,
   );
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) dispose();

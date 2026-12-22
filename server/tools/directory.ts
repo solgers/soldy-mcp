@@ -81,7 +81,7 @@ function publicControls(params: ModelParam[] | undefined) {
 function quickSummary(media: "image" | "video", task: GenerationTask) {
   const { structuredContent } = generationResult(media, task, "");
   return {
-    id: task.id,
+    job_id: task.id,
     project_id: task.project_id,
     model: task.model,
     created_at: task.created_at,
@@ -211,29 +211,29 @@ export function registerDirectoryTools(
     {
       title: "View Quick tasks",
       description:
-        "Read existing image or video task statuses and output links in the authorized workspace. Supply a task ID to get or refresh display links for one task. Paginated lists with an optional project filter return stored previews.",
-      inputSchema: {
+        "Read existing image or video task statuses and output links in the authorized workspace. Supply a job ID to get or refresh display links for one task. Paginated lists with an optional project filter return stored previews.",
+      inputSchema: z.strictObject({
         media_type: mediaType,
-        task_id: taskId.optional(),
+        job_id: taskId.optional(),
         project_id: z.string().trim().min(1).max(100).optional(),
         ...pagination,
-      },
+      }),
       annotations,
     },
-    async ({ media_type, task_id, project_id, page, page_size }) => {
-      if (task_id) {
+    async ({ media_type, job_id, project_id, page, page_size }) => {
+      if (job_id) {
         if (project_id || page || page_size)
-          throw new Error("Use task_id without browse filters.");
+          throw new Error("Use job_id without browse filters.");
         // The single-task endpoint polls providers. Read the stored snapshot
         // from the workspace-scoped history and return only the requested ID.
-        const attempts = await readQuickAttempts(client, media_type, task_id);
-        const task = attempts.find((item) => item.id === task_id);
+        const attempts = await readQuickAttempts(client, media_type, job_id);
+        const task = attempts.find((item) => item.id === job_id);
         if (!task)
           throw new Error("Task not found in the authorized workspace.");
         const current = await resolveQuickTask(
           client,
           media_type,
-          task_id,
+          job_id,
           task,
         );
         const items = [quickSummary(media_type, current)];
@@ -265,20 +265,20 @@ export function registerDirectoryTools(
       title: "View Studio task status",
       description:
         "Read the saved status and available output links of a Marketing or Recast task in the authorized workspace.",
-      inputSchema: { studio: z.enum(["marketing", "recast"]), task_id: taskId },
+      inputSchema: { studio: z.enum(["marketing", "recast"]), job_id: taskId },
       annotations,
     },
-    async ({ studio, task_id }) => {
+    async ({ studio, job_id }) => {
       const read =
         studio === "marketing" ? readMarketingGeneration : readRecastGeneration;
       const { structuredContent: task }: CallToolResult = await read(
         client,
         webUrl,
-        task_id,
+        job_id,
       );
       return result({
         studio,
-        task_id,
+        job_id,
         status: task?.status,
         urls: task?.urls,
         poster: task?.poster,

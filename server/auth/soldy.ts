@@ -4,6 +4,8 @@ const exchangeResult = z.object({
   access_token: z.string().startsWith("sdyw."),
   identity: z.object({
     sub: z.string().startsWith("user_"),
+    analytics_user_id: z.string().min(1).optional(),
+    oauth_agent: z.string().optional(),
     org_id: z.string().startsWith("org_"),
     client_id: z.string().min(1),
     sid: z.string().min(1),

@@ -1,6 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { type SoldyAPIClient, SoldyAuthorizationError } from "../api/client.js";
+import {
+  type SoldyAPIClient,
+  SoldyAuthorizationError,
+  SoldyHttpError,
+} from "../api/client.js";
 import { formatApiError } from "../api/errors.js";
 import { audioCatalog } from "./audio/catalog.js";
 import {
@@ -13,6 +17,7 @@ import {
 import {
   checkQuantityFields,
   imageCount,
+  jobRecord,
   readOnly,
   reply,
 } from "./media-common.js";
@@ -22,11 +27,18 @@ import {
   readQuickAttempts,
 } from "./quick.js";
 import { quickQuery } from "./quick-filter.js";
-import { modelCatalog, queryQuickModels } from "./quick-models.js";
+import {
+  modelCatalog,
+  type QuickModel,
+  queryQuickModels,
+  requestCatalog,
+} from "./quick-models.js";
 import { imageIntent } from "./quick-recommendations.js";
+import { fieldAliases, modelFields, typeAlias } from "./visual-input.js";
 
 export const mediaType = z.enum(["image", "video", "audio"]);
 const modelQuery = quickQuery.extend({
+  image_size: z.string().trim().min(1).optional(),
   count: imageCount.optional(),
   media_type: mediaType,
   image_intent: imageIntent
@@ -49,6 +61,7 @@ const modelQuery = quickQuery.extend({
 async function models(
   client: SoldyAPIClient,
   query: z.infer<typeof modelQuery>,
+  registry: QuickModel[],
 ) {
   const { media_type, include_styles, image_intent, ...filters } = query;
   if (image_intent && media_type !== "image")
@@ -66,7 +79,15 @@ async function models(
     return reply(audioCatalog(catalog, model));
   }
 
-  const { count, parameters, ...settings } = filters;
+  const { count, parameters, image_size, ...settings } = filters;
+  if (
+    image_size !== undefined &&
+    (media_type !== "image" ||
+      settings.resolution !== undefined ||
+      parameters?.resolution !== undefined ||
+      parameters?.image_size !== undefined)
+  )
+    throw new Error("Use one image_size or resolution for image discovery.");
   checkQuantityFields(parameters);
   if (media_type !== "image" && count !== undefined)
     throw new Error("Only image models have a native count control.");
@@ -74,9 +95,18 @@ async function models(
     media_type,
     ...settings,
     parameters:
-      count === undefined ? parameters : { ...parameters, num_images: count },
+      count === undefined && image_size === undefined
+        ? parameters
+        : {
+            ...parameters,
+            ...(count !== undefined && { num_images: count }),
+            ...(image_size !== undefined && { image_size }),
+          },
   };
   const catalog = await queryQuickModels(client, quick, {
+    registry,
+    discoverReferences:
+      media_type === "video" && settings.mode === "references",
     requireMask: image_intent === "masked_edit",
   });
   const result = modelCatalog(quick, catalog, image_intent);
@@ -114,19 +144,19 @@ async function models(
 export const taskId = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/);
 const taskQuery = z.strictObject({
   media_type: mediaType,
-  task_id: taskId.optional(),
-  task_ids: z
+  job_id: taskId.optional(),
+  job_ids: z
     .array(taskId)
     .min(1)
     .max(8)
     .optional()
     .describe(
-      "Task IDs in the requested order. Do not combine with any other filters.",
+      "Job IDs in the requested order. Do not combine with any other filters.",
     ),
   include_attempts: z
     .boolean()
     .optional()
-    .describe("Image or video retry history for one task_id."),
+    .describe("Image or video retry history for one job_id."),
   page: z.int().positive().optional(),
   page_size: z.int().min(1).max(100).optional(),
   project_id: z.string().min(1).optional(),
@@ -134,9 +164,17 @@ const taskQuery = z.strictObject({
   cursor: z.string().min(1).max(1024).optional(),
 });
 
-type TaskRead<T> = { index: number; task_id: string } & (
+export function retryableLookup(error: unknown) {
+  return error instanceof SoldyHttpError
+    ? error.status >= 500 || [408, 429].includes(error.status)
+    : error instanceof TypeError ||
+        error instanceof SyntaxError ||
+        (error instanceof Error && error.name === "TimeoutError");
+}
+
+type TaskRead<T> = { index: number; job_id: string } & (
   | { task: T }
-  | { error: string }
+  | { error: string; retryable: boolean }
 );
 
 // Report each read as it settles so a slow sibling cannot hide a credential
@@ -150,15 +188,16 @@ export async function visitTasks<T>(
   for (let offset = 0; offset < ids.length; offset += parallel) {
     const group = ids.slice(offset, offset + parallel);
     await Promise.all(
-      group.map(async (task_id, i) => {
-        const ref = { index: offset + i, task_id };
+      group.map(async (job_id, i) => {
+        const ref = { index: offset + i, job_id };
         let task: T;
         try {
-          task = await lookup(task_id);
+          task = await lookup(job_id);
         } catch (error) {
           if (error instanceof SoldyAuthorizationError) throw error;
           accept({
             ...ref,
+            retryable: retryableLookup(error),
             error:
               "Task unavailable. Check the ID and workspace before trying again.",
           });
@@ -192,7 +231,7 @@ export async function taskLookup(
 ) {
   const workspace =
     media_type === "audio" ? await client.getDefaultWorkspaceId() : undefined;
-  // Waiting only needs the state. Do not sign media or retrieve display URLs.
+  // Waiters record completion before resolving optional display URLs.
   const quick = quickOperations(client);
   const readTask = mode === "status" ? quick.readRecord : quick.readTask;
   return async (id: string) => {
@@ -200,13 +239,13 @@ export async function taskLookup(
       return readAudioTask(client, workspace, id);
     if (media_type === "audio") throw new Error("Select a workspace.");
     const task = await readTask(media_type, id);
-    if (task.id !== id) throw new Error("Unexpected Quick task ID.");
+    if (task.id !== id) throw new Error("Unexpected Quick job ID.");
     return task;
   };
 }
 
 async function tasks(client: SoldyAPIClient, query: z.infer<typeof taskQuery>) {
-  const { media_type, task_id, task_ids, include_attempts, ...filters } = query;
+  const { media_type, job_id, job_ids, include_attempts, ...filters } = query;
   if (media_type === "audio") {
     if (
       include_attempts !== undefined ||
@@ -214,26 +253,37 @@ async function tasks(client: SoldyAPIClient, query: z.infer<typeof taskQuery>) {
       filters.page !== undefined
     )
       throw new Error("Use kind, cursor and page_size to browse audio tasks.");
-    if (task_id) audioTaskId.parse(task_id);
-    if (task_ids) z.array(audioTaskId).parse(task_ids);
+    if (job_id) audioTaskId.parse(job_id);
+    if (job_ids) z.array(audioTaskId).parse(job_ids);
   } else if (filters.kind !== undefined || filters.cursor !== undefined) {
     throw new Error("Only audio history accepts kind and cursor.");
   }
-  if ((task_ids || task_id) && Object.keys(filters).length)
-    throw new Error("Do not mix task IDs with history filters.");
-  if (task_ids && (task_id || include_attempts !== undefined))
-    throw new Error("Pass task_ids without task_id or include_attempts.");
-  if (include_attempts && !task_id)
-    throw new Error("include_attempts requires task_id.");
-  if (task_id && include_attempts && media_type !== "audio") {
-    const items = await readQuickAttempts(client, media_type, task_id);
-    return reply({ items, total_count: items.length, page: 1 });
+  if ((job_ids || job_id) && Object.keys(filters).length)
+    throw new Error("Do not mix job IDs with history filters.");
+  if (job_ids && (job_id || include_attempts !== undefined))
+    throw new Error("Pass job_ids without job_id or include_attempts.");
+  if (include_attempts && !job_id)
+    throw new Error("include_attempts requires job_id.");
+  if (job_id && include_attempts && media_type !== "audio") {
+    const items = await readQuickAttempts(client, media_type, job_id);
+    return reply({
+      items: items.map(jobRecord),
+      total_count: items.length,
+      page: 1,
+    });
   }
-  if (task_ids || task_id) {
+  if (job_ids || job_id) {
     const lookup = await taskLookup(client, media_type);
-    if (task_id)
-      return reply({ items: [await lookup(task_id)], total_count: 1, page: 1 });
-    if (task_ids) return reply(await readBatch(task_ids, lookup));
+    if (job_id)
+      return reply({
+        items: [jobRecord(await lookup(job_id))],
+        total_count: 1,
+        page: 1,
+      });
+    if (job_ids)
+      return reply(
+        await readBatch(job_ids, async (id) => jobRecord(await lookup(id))),
+      );
   }
   if (media_type === "audio") return listAudioTasks(client, filters);
   const { page = 1, page_size = 20, project_id } = filters;
@@ -251,7 +301,7 @@ async function tasks(client: SoldyAPIClient, query: z.infer<typeof taskQuery>) {
   if (response.code !== 0) throw new Error(formatApiError(response));
   const items = response.data ?? [];
   return reply({
-    items,
+    items: items.map(jobRecord),
     total_count: response.page?.total_count ?? items.length,
     page,
   });
@@ -266,11 +316,24 @@ export function registerMediaQueries(
     {
       title: "Explore generation models",
       description:
-        "Find models by media_type. Honor a compatible named model. Otherwise use the default when it fits, or a shortlisted model whose purpose matches the task. Check descriptions and live limits. For images or video, combine constraints for a recommendation and exclusions. For audio, pass only media_type and an optional model ID. Select a compatible voice with get_audio_voices.",
-      inputSchema: modelQuery,
+        "Find models by media_type (or type) and optional model (or model_id). Use current IDs or listed aliases. Honor a compatible named model. Otherwise use the default when it fits, or a shortlisted model whose purpose matches the task. Check descriptions and live limits. For images or video, combine constraints for a recommendation and exclusions. For audio, pass only media_type and an optional model ID. Select a compatible voice with get_audio_voices.",
+      inputSchema: modelQuery
+        .partial({ media_type: true })
+        .extend({ ...fieldAliases, type: typeAlias }),
       annotations: readOnly,
     },
-    async (query) => models(client, query),
+    async (query) => {
+      const { type, media_type: previous, ...fields } = query;
+      const { media_type, registry } = await requestCatalog(client, query);
+      return models(
+        client,
+        modelQuery.parse({
+          media_type,
+          ...modelFields(registry, fields),
+        }),
+        registry,
+      );
+    },
   );
 
   server.registerTool(
@@ -278,7 +341,7 @@ export function registerMediaQueries(
     {
       title: "Check generation tasks",
       description:
-        "Read items for one media_type. Pass task_id for one task or 1-8 task_ids for an ordered snapshot with per-item errors. Browse image/video with page, page_size and project_id, or your speech and voice change history with kind, cursor and page_size. Check clones with get_audio_voices. Use results for display, source_results when available for reusable inputs and output_url for finished audio links. For a requested preview, use show_quick_result for one image, video or audio task, or show_batch_results for a gallery.",
+        "Read items for one media_type. Pass job_id for one task or 1-8 job_ids for an ordered snapshot with per-item errors. Browse image/video with page, page_size and project_id, or your speech and voice change history with kind, cursor and page_size. Check clones with get_audio_voices. Use results for display, source_results when available for reusable inputs and output_url for finished audio links. For a requested preview, use show_quick_result for one image, video or audio task, or show_generation_by_ids for a gallery.",
       inputSchema: taskQuery,
       annotations: readOnly,
     },

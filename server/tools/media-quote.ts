@@ -3,6 +3,13 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { SoldyAPIClient } from "../api/client.js";
 import {
+  audioBatchFields,
+  audioFields,
+  audioItem,
+  audioParams,
+  indexedAudio,
+} from "./audio/input.js";
+import {
   audioQuoteBatch,
   audioRequest,
   batchAudioRequest,
@@ -15,12 +22,24 @@ import {
   readOnly,
   reply,
 } from "./media-common.js";
-import { quickModels } from "./quick-models.js";
+import {
+  type QuickModel,
+  quickModels,
+  requestCatalog,
+} from "./quick-models.js";
 import { quoteQuery, quoteQuick } from "./quick-quote.js";
+import {
+  indexedRequest,
+  params,
+  publicMode,
+  typeAlias,
+  visualFields,
+} from "./visual-input.js";
 
 const quickItem = quoteQuery.omit({ media_type: true });
 export const batchQuickItem = quickItem
   .extend({
+    index: z.int().nonnegative().optional(),
     prompt: z
       .string()
       .optional()
@@ -30,13 +49,31 @@ export const batchQuickItem = quickItem
   .refine(
     ({ parameters }) =>
       !parameters || !("prompt" in parameters || "input_assets" in parameters),
-    "Place prompt and input_assets on each item, outside parameters.",
+    "Put prompt and input_assets directly in params.",
   )
   .refine(
     ({ parameters }) =>
       !parameters || !("num_images" in parameters || "count" in parameters),
     "Each batch item must produce one output.",
   );
+export function batchFields(
+  media: "image" | "video",
+  requests: unknown[],
+  registry: QuickModel[],
+) {
+  const indices = new Set<number>();
+  return requests.map((raw, position) => {
+    const { index, params: settings } = indexedRequest.parse(raw);
+    if (indices.has(index)) throw new Error("Each index must be unique.");
+    indices.add(index);
+    const fields = visualFields(media, settings, registry, "batch");
+    return batchQuickItem.parse({
+      ...fields,
+      ...(index !== position && { index }),
+    });
+  });
+}
+
 const quoteInput = quickItem.partial().extend({
   count: outputCount
     .optional()
@@ -48,14 +85,16 @@ const quoteInput = quickItem.partial().extend({
   generate_audio: z.boolean().optional(),
   negative_prompt: z.string().optional(),
   media_type: z.enum(["image", "video", "audio"]),
-  request: audioRequest.optional().describe("One Audio Studio request."),
+  request: audioRequest
+    .optional()
+    .describe("Legacy audio request. Omit with params."),
   requests: z
-    .array(z.union([batchQuickItem, batchAudioRequest]))
+    .array(z.union([batchQuickItem, audioItem]))
     .min(1)
     .max(6)
     .optional()
     .describe(
-      "Ordered requests for one media type. Include the exact prompt and reference receipts for each Quick item, with quality, generate_audio and other controls in parameters. For audio use speech or voice_change. Omit media_type inside items.",
+      "Ordered requests for one media type. Include the exact prompt and reference receipts for each Quick item, with quality, generate_audio and other controls directly in params. For audio use speech or voice_change. Omit media_type inside items.",
     ),
 });
 
@@ -80,10 +119,56 @@ export function videoRequest(input: {
   });
 }
 
+export const quoteWire = z.strictObject({
+  media_type: quoteInput.shape.media_type.optional(),
+  type: typeAlias,
+  params: z.union([params, audioParams]).optional(),
+  request: quoteInput.shape.request,
+  count: outputCount
+    .optional()
+    .describe("Legacy audio request only. Prefer params.count."),
+  requests: z
+    .array(z.union([indexedRequest, indexedAudio, batchAudioRequest]))
+    .min(1)
+    .max(6)
+    .optional(),
+});
+const quoteFields = quoteInput.omit({ media_type: true });
+export function normalizeQuote(
+  input: z.infer<typeof quoteWire>,
+  media_type: MediaType,
+  registry: QuickModel[],
+) {
+  const { type, media_type: previous, requests, ...fields } = input;
+
+  if (media_type === "audio") {
+    if (!requests) return quoteFields.parse(audioFields(fields));
+    if (Object.keys(fields).length)
+      throw new Error("For a batch supply only media_type and requests.");
+    return quoteFields.parse({ requests: audioBatchFields(requests) });
+  }
+  if (requests) {
+    if (Object.keys(fields).length)
+      throw new Error("For a batch supply only media_type and requests.");
+    return quoteFields.parse({
+      requests: batchFields(media_type, requests, registry),
+    });
+  }
+  if (
+    !fields.params ||
+    fields.count !== undefined ||
+    fields.request !== undefined
+  )
+    throw new Error(
+      "Use params for image and video quotes, including params.count.",
+    );
+  return quoteFields.parse(
+    visualFields(media_type, params.parse(fields.params), registry, "quote"),
+  );
+}
+
 type MediaType = z.infer<typeof quoteInput>["media_type"];
-type BatchItem =
-  | z.infer<typeof batchQuickItem>
-  | z.infer<typeof batchAudioRequest>;
+type BatchItem = z.infer<typeof batchQuickItem> | z.infer<typeof audioItem>;
 type QuickQuote = Awaited<ReturnType<typeof quoteQuick>>["structuredContent"];
 type Quote = QuickQuote | Awaited<ReturnType<typeof quoteAudio>>;
 
@@ -116,6 +201,7 @@ export async function quoteImage(
   client: SoldyAPIClient,
   input: unknown,
   count: number,
+  registry?: QuickModel[],
 ) {
   const { prompt, project_id, ...settings } = batchQuickItem.parse(input);
   const { structuredContent: quote } = await quoteQuick(
@@ -126,6 +212,7 @@ export async function quoteImage(
       parameters: { ...settings.parameters, num_images: count },
     },
     count > 1 ? { prompt } : undefined,
+    registry,
   );
   const { num_images, ...parameters } = quote.parameters;
   const billing = singleBilling(quote);
@@ -135,7 +222,7 @@ export async function quoteImage(
     count,
     billing:
       count === 1
-        ? billing
+        ? { ...billing, approved_model: quote.model }
         : {
             ...billing,
             count,
@@ -225,16 +312,17 @@ export async function quoteBatch(
   media_type: MediaType,
   requests: BatchItem[],
   count = 1,
+  catalog?: QuickModel[],
 ) {
   if (count > 1 && (requests.length !== 1 || media_type === "image"))
     throw new Error("Repeated tasks require one video or audio configuration.");
   if (media_type === "audio") {
-    const audio = z.array(batchAudioRequest).min(1).max(6).parse(requests);
+    const audio = z.array(audioItem).min(1).max(6).parse(requests);
     const batch = await audioQuoteBatch(client);
     const quote = await quoteItems(
       media_type,
       audio,
-      (request) => quoteAudio(client, request, batch),
+      ({ index, ...request }) => quoteAudio(client, request, batch),
       count,
     );
     const { max_running_tasks } = batch.catalog.limits;
@@ -251,12 +339,12 @@ export async function quoteBatch(
   const [workspace, available, registry] = await Promise.all([
     client.getDefaultWorkspaceId(),
     client.availableCredits(),
-    quickModels(client, media_type),
+    catalog ?? quickModels(client, media_type),
   ]);
   return quoteItems(
     media_type,
     quick,
-    async ({ prompt, project_id, ...settings }) => {
+    async ({ index, prompt, project_id, ...settings }) => {
       const result = await quoteQuick(
         client,
         {
@@ -280,15 +368,35 @@ export function registerMediaQuote(server: McpServer, client: SoldyAPIClient) {
     {
       title: "Estimate image, video or audio credits",
       description:
-        "Check pricing, free limits and balance without submitting. For one image or video pass model, mode, settings and reference slots at the top level. For audio pass request, using the recording from upload_audio for voice change or cloning. Set count for identical settings. For repeated images or videos include the exact prompt and project_id if used. For different settings pass only media_type and 1-6 complete requests. Clone voices individually. Show the estimated total and get approval before submitting the same requests with the top-level billing object.",
+        "Check pricing, free limits and balance without submitting. For all media use params, including params.count. Each independent request must be {index, params}. Keep the same indices when submitting. For speech use model, prompt and the voice_id and voice_type from get_audio_voices. For voice change or cloning use the recording from upload_audio. For repeated images or videos include the exact prompt and project_id if used. For different settings pass only media_type and 1-6 complete requests. Clone voices individually. Show the estimated total and get approval before submitting the same requests with the top-level billing object.",
       annotations: readOnly,
-      inputSchema: quoteInput,
+      inputSchema: quoteWire,
     },
-    async ({ media_type, requests, count, ...fields }) => {
+    async (input) => {
+      const { media_type, registry } = await requestCatalog(client, input);
+      const { requests, count, ...fields } = normalizeQuote(
+        input,
+        media_type,
+        registry,
+      );
       if (requests) {
         if (count !== undefined || Object.keys(fields).length)
           throw new Error("For a batch supply only media_type and requests.");
-        const quote = await quoteBatch(client, media_type, requests);
+        const quote = await quoteBatch(
+          client,
+          media_type,
+          requests,
+          1,
+          registry,
+        );
+
+        for (const item of quote.items) {
+          const request = requests[item.index];
+          if (request && "index" in request && request.index !== undefined)
+            item.index = request.index;
+          if ("mode" in item && "model" in item)
+            item.mode = publicMode(item.mode);
+        }
         if (media_type !== "image") return reply(quote);
         // num_images is only for the REST estimate and submission.
         const items = quote.items.map((item) => {
@@ -316,18 +424,43 @@ export function registerMediaQuote(server: McpServer, client: SoldyAPIClient) {
       checkQuantityFields(fields.parameters);
       if (media_type === "video") {
         const item = videoRequest(fields);
-        if (count && count > 1)
-          return reply(await quoteBatch(client, media_type, [item], count));
+        if (count && count > 1) {
+          const quote = await quoteBatch(
+            client,
+            media_type,
+            [item],
+            count,
+            registry,
+          );
+          for (const copy of quote.items) {
+            if ("mode" in copy && "model" in copy)
+              copy.mode = publicMode(copy.mode);
+          }
+          return reply(quote);
+        }
         const { prompt, project_id, ...settings } = item;
-        const { structuredContent: quote } = await quoteQuick(client, {
-          media_type,
-          ...settings,
+        const { structuredContent: quote } = await quoteQuick(
+          client,
+          {
+            media_type,
+            ...settings,
+          },
+          undefined,
+          registry,
+        );
+        return reply({
+          ...quote,
+          mode: publicMode(quote.mode),
+          billing: { ...singleBilling(quote), approved_model: quote.model },
         });
-        return reply({ ...quote, billing: singleBilling(quote) });
       }
-      return reply(
-        await quoteImage(client, fields, imageCount.parse(count ?? 1)),
+      const quote = await quoteImage(
+        client,
+        fields,
+        imageCount.parse(count ?? 1),
+        registry,
       );
+      return reply(quote);
     },
   );
 }

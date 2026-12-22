@@ -21,13 +21,13 @@ export function registerStudioStatus(
       },
       inputSchema: {
         studio: z.enum(["marketing", "recast"]),
-        task_id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
+        job_id: z.string().regex(/^[A-Za-z0-9_-]{1,100}$/),
       },
     },
-    async ({ studio, task_id }) => {
+    async ({ studio, job_id }) => {
       const read =
         studio === "marketing" ? readMarketingGeneration : readRecastGeneration;
-      const { structuredContent } = await read(client, webUrl, task_id);
+      const { structuredContent } = await read(client, webUrl, job_id);
       return {
         structuredContent,
         content: [{ type: "text", text: JSON.stringify(structuredContent) }],

@@ -9,10 +9,15 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { OAuthExchangeError, type OAuthIdentity } from "../auth/soldy.js";
 import type { McpLog } from "../logging.js";
 import { createServer } from "../server.js";
-
 import { grantAttribution, observeUsage, type Usage } from "../usage.js";
+import {
+  matchesEventSession,
+  offerEventSession,
+  ToolUpdates,
+} from "./tool-updates.js";
 
 interface TransportConfig {
+  eventSessionKey?: string;
   captureUsage?: Usage;
   stateless?: boolean;
   issuer: string;
@@ -46,6 +51,7 @@ export function createHttpMCPServer(
   config: TransportConfig,
   oauth: Authorization,
 ) {
+  const updates = new ToolUpdates();
   const context = new AsyncLocalStorage<{ apiToken: string }>();
   const attribution = config.stateless ? grantAttribution() : undefined;
   const endpoint = new URL(config.resource);
@@ -183,8 +189,13 @@ export function createHttpMCPServer(
       return;
     }
     const key = identityKey(identity);
+    const eventSession =
+      config.stateless &&
+      sessionId &&
+      config.eventSessionKey &&
+      matchesEventSession(sessionId, config.eventSessionKey, key);
     let session = sessionId ? sessions.get(sessionId) : undefined;
-    if (sessionId && !session) {
+    if (sessionId && !session && !eventSession) {
       json(res, 404, { error: "MCP session expired; reconnect" });
       return;
     }
@@ -194,8 +205,12 @@ export function createHttpMCPServer(
     }
     if (!session && req.method !== "POST") {
       if (config.stateless) {
-        res.setHeader("Allow", "POST, OPTIONS");
-        json(res, 405, { error: "This MCP endpoint accepts POST requests" });
+        if (req.method === "GET") {
+          updates.subscribe(req, res, identity.exp);
+          return;
+        }
+        res.setHeader("Allow", "GET, POST, OPTIONS");
+        json(res, 405, { error: "Unsupported MCP method" });
       } else {
         json(res, 400, { error: "Initialize an MCP session first" });
       }
@@ -244,11 +259,14 @@ export function createHttpMCPServer(
         }),
       };
       await server.connect(entry.transport);
+      if (config.stateless && config.eventSessionKey) {
+        offerEventSession(entry.transport, res, config.eventSessionKey, key);
+      }
       if (config.captureUsage)
         observeUsage(
           server,
           entry.transport,
-          identity.sub,
+          identity,
           config.captureUsage,
           attribution?.(key, req.headers["user-agent"]),
         );
@@ -318,5 +336,5 @@ export function createHttpMCPServer(
     for (const session of sessions.values()) void session.server.close();
     sessions.clear();
   });
-  return http;
+  return Object.assign(http, { drainToolUpdates: () => updates.drain() });
 }

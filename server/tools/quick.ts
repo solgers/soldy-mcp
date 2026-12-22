@@ -18,22 +18,25 @@ import {
   checkQuantityFields,
   confirmedBilling,
   imageCount,
+  jobReceipt,
   outputCount,
   quotedPrice,
 } from "./media-common.js";
-import { quoteImage } from "./media-quote.js";
-import {
-  quickQuery,
-  quickResolution,
-  videoResolution,
-} from "./quick-filter.js";
+import { quoteImage, videoRequest } from "./media-quote.js";
+import { videoResolution } from "./quick-filter.js";
 import {
   persistQuickReference,
   prepareQuickReferences,
 } from "./quick-materials.js";
-import { queryQuickModels, quickModels } from "./quick-models.js";
-import { quoteQuery } from "./quick-quote.js";
+import { type QuickModel, quickModels } from "./quick-models.js";
+import { quoteQuery, resolveQuickSettings } from "./quick-quote.js";
 import { audioResult, quickDetails, quickReferences } from "./quick-result.js";
+import {
+  localParams,
+  params,
+  publicMode,
+  visualFields,
+} from "./visual-input.js";
 
 type ApprovedItem = { workspace_id: string };
 
@@ -47,11 +50,13 @@ export const billingChoice = z
     "Pass the billing object from the approved quote. Never replace an expired free offer with credits without fresh approval.",
   );
 
+const singlePrice = {
+  ...quotedPrice.shape,
+  approved_model: z.string().min(1),
+};
 const singleBilling = z.union([
-  offer,
-  paid,
-  offer.extend(quotedPrice.shape),
-  paid.extend(quotedPrice.shape),
+  offer.extend(singlePrice),
+  paid.extend(singlePrice),
 ]);
 const quantityApproval = {
   ...confirmedBilling.shape,
@@ -63,19 +68,16 @@ const imageBilling = z.union([
   paid.extend(quantityApproval),
 ]);
 
-// Older callers can still send a bare offer or credits choice. Bind the
-// workspace on scoped approvals. The API settles the actual cost.
-function quickApproval(billing?: z.infer<typeof imageBilling>) {
+// Match the canonical model even if its old ID has since become an alias.
+// Multi-output submissions validate the model through their quote_id.
+function quickApproval(billing: z.infer<typeof imageBilling>, model: string) {
+  if ("approved_model" in billing && billing.approved_model !== model)
+    throw new Error("The model changed. Get a new quote and approval.");
   const choice: z.infer<typeof billingChoice> =
-    billing &&
-    ("offer_campaign" in billing
+    "offer_campaign" in billing
       ? { offer_campaign: billing.offer_campaign }
-      : { use_credits: true });
-  const approved =
-    billing && "workspace_id" in billing
-      ? { workspace_id: billing.workspace_id }
-      : undefined;
-  return { choice, approved };
+      : { use_credits: true };
+  return { choice, approved: { workspace_id: billing.workspace_id } };
 }
 
 type TextBlock = { type: "text"; text: string };
@@ -111,8 +113,6 @@ export interface GenerationTask extends DisplayMetadata {
   retry_number?: number;
   created_at?: string;
 }
-
-const JSON_OBJECT_SCHEMA = z.record(z.string(), z.unknown());
 
 function textBlock(text: string): TextBlock {
   return { type: "text", text };
@@ -189,7 +189,7 @@ function formatTask(kind: "video" | "image", task: GenerationTask): string {
     `Project: \`${scalar(task.project_id)}\``,
     `Lineage: \`${scalar(task.lineage_id)}\``,
     `Model: ${scalar(task.model)} (${scalar(task.provider)})`,
-    `Mode: ${scalar(task.mode)}`,
+    `Mode: ${scalar(task.mode && publicMode(task.mode))}`,
   ];
 
   if (task.prompt) lines.push(`Prompt: ${task.prompt}`);
@@ -292,35 +292,6 @@ function imageRequest(args: ImageGenerateArgs) {
   };
 }
 
-async function singleImageCount(
-  client: SoldyAPIClient,
-  args: ImageGenerateArgs,
-) {
-  const { model, mode, ratio, parameters, input_assets } = imageRequest(args);
-  const refs = input_assets?.image_urls ?? input_assets?.image_url;
-  const result = await queryQuickModels(
-    client,
-    quickQuery.parse({
-      media_type: "image",
-      model,
-      mode,
-      ratio,
-      inputs: { image: Array.isArray(refs) ? refs.length : refs ? 1 : 0 },
-      parameters: { ...parameters, num_images: 1 },
-    }),
-  );
-  const modelEntry = result.models[0];
-  if (!modelEntry)
-    throw new Error(
-      result.exclusions?.[0]?.reasons
-        .join(", ")
-        .replaceAll("num_images", "count") ||
-        "The selected image settings do not support one output.",
-    );
-  const params = modelEntry.input_profiles?.[0]?.params ?? modelEntry.params;
-  return params?.some((param) => param.key === "num_images") ? 1 : undefined;
-}
-
 export async function readQuickAttempts(
   client: SoldyAPIClient,
   media_type: "image" | "video",
@@ -373,6 +344,7 @@ export function quickOperations(
     body: Record<string, unknown>,
     billing: z.infer<typeof billingChoice>,
     approved?: ApprovedItem,
+    catalog?: QuickModel[],
   ) {
     const needsSlots =
       media === "video" &&
@@ -391,7 +363,7 @@ export function quickOperations(
     const requiredSlots = new Set<string>();
     if ((needsSlots || needsResolution) && typeof body.mode === "string") {
       // Older drafts may still refer to a concrete provider ID.
-      const registry = await quickModels(client, "video");
+      const registry = catalog ?? (await quickModels(client, "video"));
       let model = registry.find((entry) => entry.id === body.model);
       if (!model) {
         const legacy = await client.get<typeof registry>(
@@ -548,8 +520,15 @@ export function quickOperations(
     billing: z.infer<typeof billingChoice>,
     requestId?: string,
     approved?: ApprovedItem,
+    catalog?: QuickModel[],
   ) {
-    const prepared = await withQuickContext(media, body, billing, approved);
+    const prepared = await withQuickContext(
+      media,
+      body,
+      billing,
+      approved,
+      catalog,
+    );
     return () =>
       client.post<GenerationTask>(
         `/public/project/${media}/generate`,
@@ -575,65 +554,50 @@ export function registerGenerationTools(
 ) {
   registerGenerationResult(server, webUrl);
   const quoteReminder =
-    "Show the get_quote estimate and wait for user approval. The result card opens on submission, including count. Use jobs_wait for accepted task IDs without opening another card. Recheck only active IDs.";
-  const referenceHelp =
-    " For saved uploads use {url, material_id}. For existing products, avatars, setups or Quick outputs use {url, source_type, source_id} with product, avatar, setup or generation. Optional product_urls selects extra product views. output_index selects a generated output. For @name use the resolved token in the prompt and its matching reference with reference_key in the input slot.";
+    "Show the get_quote estimate and wait for user approval. The result card opens on submission, including count. Pass the returned jobs array directly to jobs_wait when nonempty. Reuse the card. Recheck only active IDs.";
+  const settingsSchema = client.supportsLocalFileUploads ? localParams : params;
+  const sharedSettings = {
+    model: quoteQuery.shape.model,
+    mode: quoteQuery.shape.mode,
+    project_id: params.shape.project_id,
+    prompt: params.shape.prompt,
+    ratio: params.shape.ratio,
+    parameters: quoteQuery.shape.parameters,
+    input_assets: settingsSchema.shape.input_assets,
+  };
   const mediaType = z.enum(["image", "video"]);
-  const taskInput = { media_type: mediaType, task_id: z.string().min(1) };
+  const taskInput = { media_type: mediaType, job_id: z.string().min(1) };
   const { readTask, submit, prepareSubmission } = quickOperations(
     client,
     requireImageRequestId,
   );
 
+  const videoSchema = z.strictObject({
+    count: outputCount.optional(),
+    billing: z
+      .union([singleBilling, confirmedBilling])
+      .describe("Unchanged billing from get_quote."),
+    confirmed: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Required when count exceeds 1, after the user approves the total.",
+      ),
+    ...sharedSettings,
+    video_seconds: quoteQuery.shape.video_seconds,
+    duration: params.shape.duration,
+    resolution: params.shape.resolution,
+    generate_audio: params.shape.generate_audio,
+    negative_prompt: params.shape.negative_prompt,
+  });
   server.registerTool(
     "create_video",
     {
       _meta: creationResultTemplate,
-      description: `Create a Quick video. Set count for 1-6 videos with identical settings. For count above 1, pass the quoted prompt, references, settings, billing and confirmed=true. Use create_video_batch for different settings. Use general video generation for ads, UGC, product presentations and reference-based tasks when supported by the selected model. Check get_models (media_type=video) for each new or changed setup. Keep the requested duration when supported. Ask before changing explicit choices. ${quoteReminder}`,
-      inputSchema: z.strictObject({
-        count: outputCount.optional(),
-        billing: z.union([singleBilling, confirmedBilling]).optional(),
-        confirmed: z
-          .literal(true)
-          .optional()
-          .describe(
-            "Required when count exceeds 1, after the user approves the total.",
-          ),
-        video_seconds: quoteQuery.shape.video_seconds,
-        model: z
-          .string()
-          .min(1)
-          .describe("Current Quick model ID from get_models."),
-        mode: z
-          .string()
-          .describe(
-            "Mode from get_models (media_type=video), e.g. text_to_video, references, keyframes, image_to_video.",
-          ),
-        project_id: z
-          .string()
-          .optional()
-          .describe(
-            "Optional vproj_* gallery project id. Omit to create a new gallery unit.",
-          ),
-        prompt: z.string().optional(),
-        duration: z
-          .number()
-          .int()
-          .optional()
-          .describe(
-            "Output seconds. Preserve the requested duration when supported by the selected mode and input profile in get_models. Never silently shorten to the default.",
-          ),
-        ratio: z.string().optional(),
-        resolution: quickResolution,
-        generate_audio: z.boolean().optional(),
-        negative_prompt: z.string().optional(),
-        parameters: JSON_OBJECT_SCHEMA.optional().describe(
-          "Registry-specific scalar parameters. Top-level fields above override duplicates.",
-        ),
-        input_assets: JSON_OBJECT_SCHEMA.optional().describe(
-          `Registry-specific media slots such as image_url, video_url, audio_url, first_image_url and last_image_url.${referenceHelp}`,
-        ),
-      }),
+      description: `Create a Quick video. Set params.count for 1-6 videos with identical settings. For count above 1, pass the quoted prompt, references, settings, billing and confirmed=true. Use create_video_batch for different settings. Use general video generation for ads, UGC, product presentations and reference-based tasks when supported by the selected model. Check get_models (media_type=video) for each new or changed setup. Keep the requested duration when supported. Ask before changing explicit choices. ${quoteReminder}`,
+      inputSchema: videoSchema
+        .pick({ billing: true, confirmed: true })
+        .extend({ params: settingsSchema }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -641,12 +605,33 @@ export function registerGenerationTools(
         openWorldHint: true,
       },
     },
-    async ({ count = 1, billing, confirmed, ...args }, { signal }) => {
+    async ({ billing, confirmed, params: input }, { signal }) => {
+      const registry = await quickModels(client, "video");
+      const { count = 1, ...args } = videoSchema
+        .omit({ billing: true, confirmed: true })
+        .parse(visualFields("video", input, registry, "single"));
       checkQuantityFields(args.parameters);
       if (count > 1)
-        return submitCopies("video", args, count, billing, confirmed, signal);
+        return submitCopies(
+          "video",
+          args,
+          count,
+          billing,
+          confirmed,
+          signal,
+          registry,
+        );
       const { choice, approved } = quickApproval(
-        singleBilling.optional().parse(billing),
+        singleBilling.parse(billing),
+        args.model,
+      );
+      const { input_assets, ...controls } = args;
+      const { prompt, project_id, ...settings } = videoRequest(controls);
+      await resolveQuickSettings(
+        client,
+        { media_type: "video", ...settings, input_assets },
+        { prompt },
+        registry,
       );
       const resp = await submit(
         "video",
@@ -654,6 +639,7 @@ export function registerGenerationTools(
         choice,
         undefined,
         approved,
+        registry,
       );
       if (resp.code !== 0 || !resp.data) {
         return errorResult(formatApiError(resp));
@@ -670,7 +656,7 @@ export function registerGenerationTools(
           }),
           prompt: args.prompt,
           kind: "video",
-          task_id: resp.data.id,
+          ...jobReceipt(resp.data.id),
           status: resp.data.status,
           submitted: true,
         },
@@ -678,63 +664,43 @@ export function registerGenerationTools(
     },
   );
 
+  const imageSchema = z.strictObject({
+    request_id: z
+      .uuid()
+      .optional()
+      .describe(
+        "UUID for one approved image submission. Keep it unchanged on retries.",
+      ),
+    billing: imageBilling.describe("Unchanged billing from get_quote."),
+    ...sharedSettings,
+    image_size: params.shape.image_size,
+    quality: params.shape.quality,
+    output_format: params.shape.output_format,
+    count: imageCount.optional(),
+  });
   server.registerTool(
     "create_image",
     {
       _meta: creationResultTemplate,
-      description: `Create a Quick image. Use count for identical settings in one task, with the same count and billing as get_quote. Use create_image_batch for different settings. Check get_models (media_type=image) for valid model and mode combinations. ${quoteReminder} Use a fresh request_id per approved submission. If the outcome is uncertain, retry with the same request_id and identical inputs.`,
-      inputSchema: z.strictObject({
-        request_id: z
-          .uuid()
-          .optional()
-          .describe(
-            "UUID for one approved image submission. Keep it unchanged on retries.",
-          ),
-        billing: imageBilling
-          .optional()
-          .describe(
-            "Unchanged billing from get_quote. Required for multiple outputs.",
-          ),
-        model: z
-          .string()
-          .min(1)
-          .describe(
-            "Model registry id, e.g. gpt-image-2 or gemini-3-pro-image.",
-          ),
-        mode: z
-          .string()
-          .describe(
-            "Mode from get_models (media_type=image), e.g. text_to_image or image_to_image.",
-          ),
-        project_id: z
-          .string()
-          .optional()
-          .describe(
-            "Optional improj_* gallery project id. Omit to create a new gallery unit.",
-          ),
-        prompt: z.string().optional(),
-        image_size: z.string().optional(),
-        quality: z.string().optional(),
-        ratio: z.string().optional(),
-        output_format: z.string().optional(),
-        count: imageCount.optional(),
-        parameters: JSON_OBJECT_SCHEMA.optional().describe(
-          "Registry-specific scalar parameters. Top-level fields above override duplicates.",
-        ),
-        input_assets: JSON_OBJECT_SCHEMA.optional().describe(
-          `Use image_urls for ordered references. For models with supports_image_mask, put the base image first and pass a single image_mask_url separately. Omit size and ratio for masked edits.${requireImageRequestId && workspaceBound ? " Use saved workspace receipts for every image and mask." : ""}${referenceHelp}`,
-        ),
-      }),
+      description: `Create a Quick image. Use params.count for identical settings in one task, with the same count and billing as get_quote. Use create_image_batch for different settings. Check get_models (media_type=image) for valid model and mode combinations. ${quoteReminder} Use a fresh request_id per approved submission. If the outcome is uncertain, retry with the same request_id and identical inputs.`,
+      inputSchema: imageSchema
+        .pick({ billing: true, request_id: true })
+        .extend({ params: settingsSchema }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
         openWorldHint: true,
       },
     },
-    async ({ request_id, billing, ...args }) => {
+    async ({ request_id, billing, params: input }) => {
+      const registry = await quickModels(client, "image");
+      const args = imageSchema
+        .omit({ request_id: true, billing: true })
+        .parse(visualFields("image", input, registry, "single"));
       checkQuantityFields(args.parameters);
       const quantity = args.count ?? 1;
-      const approval = billing && "count" in billing ? billing : undefined;
+      const { choice, approved } = quickApproval(billing, args.model);
+      const approval = "count" in billing ? billing : undefined;
       if ((approval?.count ?? 1) !== quantity)
         throw new Error(
           "Image count differs from the approved quote. Get a new quote for this count.",
@@ -748,10 +714,14 @@ export function registerGenerationTools(
           structuredContent: { request_id: preparedId, submitted: false },
         };
       }
-      const { choice, approved } = quickApproval(billing);
       let submission: ImageGenerateArgs;
       if (approval) {
-        const quote = await quoteImage(client, imageRequest(args), quantity);
+        const quote = await quoteImage(
+          client,
+          imageRequest(args),
+          quantity,
+          registry,
+        );
         const current = quote.billing;
         if (
           !("quote_id" in current) ||
@@ -787,7 +757,28 @@ export function registerGenerationTools(
           count: quantity,
         };
       } else {
-        submission = { ...args, count: await singleImageCount(client, args) };
+        const { prompt, project_id, ...settings } = imageRequest(args);
+        const { parameters } = await resolveQuickSettings(
+          client,
+          quoteQuery
+            .extend({ input_assets: settingsSchema.shape.input_assets })
+            .parse({
+              ...settings,
+              media_type: "image",
+              parameters: { ...settings.parameters, num_images: 1 },
+            }),
+          { prompt },
+          registry,
+        );
+        const { num_images, ...controls } = parameters;
+        submission = {
+          model: args.model,
+          mode: args.mode,
+          prompt,
+          project_id,
+          ...(Object.keys(controls).length && { parameters: controls }),
+          ...(num_images === 1 && { count: 1 }),
+        };
       }
       validateMaskedImage(args);
       const send = await prepareSubmission(
@@ -834,7 +825,7 @@ export function registerGenerationTools(
           prompt: args.prompt,
           ...(quantity > 1 && { num_images: quantity }),
           kind: "image",
-          task_id: resp.data.id,
+          ...jobReceipt(resp.data.id),
           status: resp.data.status,
           submitted: true,
         },
@@ -846,7 +837,7 @@ export function registerGenerationTools(
     "show_quick_result",
     {
       description:
-        "Display one image, video, speech or voice change result. Use the original task ID and media_type. Check voice clones with get_audio_voices.",
+        "Display one image, video, speech or voice change result. Use the original job ID and media_type. Check voice clones with get_audio_voices.",
       inputSchema: {
         ...taskInput,
         media_type: z.enum([...mediaType.options, "audio"]),
@@ -862,9 +853,9 @@ export function registerGenerationTools(
         ui: { ...appAndModel.ui, ...resultTemplate.ui },
       },
     },
-    async ({ media_type, task_id }) => {
-      if (media_type === "audio") return audioResult(client, task_id);
-      const task = await readTask(media_type, task_id);
+    async ({ media_type, job_id }) => {
+      if (media_type === "audio") return audioResult(client, job_id);
+      const task = await readTask(media_type, job_id);
       const details = quickDetails(task);
       const references = quickReferences(task);
       const result = generationResult(
@@ -885,7 +876,7 @@ export function registerGenerationTools(
           prompt: task.prompt,
           ...(task.num_images && { num_images: task.num_images }),
           ...(references.length && { references }),
-          task_id,
+          job_id,
           status_tool: "show_quick_result",
           media_variant: task.media_variant,
           media_expires_at: task.media_expires_at,
@@ -906,15 +897,15 @@ export function registerGenerationTools(
         destructiveHint: true,
       },
     },
-    async ({ media_type, task_id }) => {
+    async ({ media_type, job_id }) => {
       const resp = await client.delete(
-        `/public/project/${media_type}/task/${encodeURIComponent(task_id)}`,
+        `/public/project/${media_type}/task/${encodeURIComponent(job_id)}`,
         client.authorizedWorkspaceId
           ? { params: { workspace_id: client.authorizedWorkspaceId } }
           : undefined,
       );
       if (resp.code !== 0) return errorResult(formatApiError(resp));
-      return textResult(`Deleted ${media_type} task \`${task_id}\`.`);
+      return textResult(`Deleted ${media_type} task \`${job_id}\`.`);
     },
   );
 
@@ -926,13 +917,13 @@ export function registerGenerationTools(
   };
   async function derive(
     media: "image" | "video",
-    task_id: string,
+    job_id: string,
     action: "retry" | "finalize-draft",
   ) {
-    if (workspaceBound) await readQuickAttempts(client, media, task_id);
+    if (workspaceBound) await readQuickAttempts(client, media, job_id);
     const resp = await client.post<GenerationTask>(
       `/public/project/${media}/${action}`,
-      { task_id },
+      { task_id: job_id },
     );
     if (resp.code !== 0 || !resp.data?.id)
       return errorResult(formatApiError(resp));
@@ -940,7 +931,7 @@ export function registerGenerationTools(
       ...textResult(formatTask(media, resp.data)),
       structuredContent: {
         media_type: media,
-        task_id: resp.data.id,
+        ...jobReceipt(resp.data.id),
         status: resp.data.status,
       },
     };
@@ -950,20 +941,20 @@ export function registerGenerationTools(
     {
       description:
         "Generate a final 1080p Quick video from an owned completed Seedance draft. Starts a new task and can spend credits. Require explicit approval.",
-      inputSchema: { task_id: taskInput.task_id },
+      inputSchema: { job_id: taskInput.job_id },
       annotations: derivedAnnotations,
     },
-    async ({ task_id }) => derive("video", task_id, "finalize-draft"),
+    async ({ job_id }) => derive("video", job_id, "finalize-draft"),
   );
 
   server.registerTool(
     "retry_quick_task",
     {
       description:
-        "Retry an eligible terminal Quick Generator task. This starts a new attempt and can spend credits. Returns the new task ID in the original lineage.",
+        "Retry an eligible terminal Quick Generator task. This starts a new attempt and can spend credits. Returns the new job ID in the original lineage.",
       inputSchema: taskInput,
       annotations: derivedAnnotations,
     },
-    async ({ media_type, task_id }) => derive(media_type, task_id, "retry"),
+    async ({ media_type, job_id }) => derive(media_type, job_id, "retry"),
   );
 }

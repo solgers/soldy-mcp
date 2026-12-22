@@ -8,7 +8,14 @@ import {
 import { formatApiError, insufficientCreditsResult } from "../../api/errors.js";
 import { creationResultTemplate } from "../../ui/resources.js";
 import type { SubmitCopies } from "../media-batch.js";
-import { confirmedBilling, outputCount, reply } from "../media-common.js";
+import {
+  confirmedBilling,
+  jobReceipt,
+  jobRecord,
+  outputCount,
+  reply,
+} from "../media-common.js";
+import { audioFields, audioParams } from "./input.js";
 import { audioTask, clonedVoice, formatAudioError } from "./queries.js";
 import { audioRequest, quoteAudio } from "./quote.js";
 
@@ -56,9 +63,12 @@ export function registerAudioGeneration(
       _meta: creationResultTemplate,
       title: "Generate speech, change a voice or clone a voice",
       description:
-        "Submit the exact request and billing from get_quote with media_type=audio once after explicit user approval. Set count for 1-6 identical speech or voice change tasks. For different inputs use create_audio_batch. Speech and voice change open a card immediately, including count. Use jobs_wait for accepted task IDs without opening another card. Recheck only active IDs. Cloning is single and requires permission to use the speaker's voice. Check clones with get_audio_voices. The API charges actual usage, which may differ from the estimate. Never resubmit to check progress.",
+        "Submit the exact params and billing from get_quote with media_type=audio once after explicit user approval. Set params.count for 1-6 identical speech or voice change tasks. For different inputs use create_audio_batch. Speech and voice change open a card immediately, including count. Pass the returned jobs array directly to jobs_wait when nonempty. Reuse the card. Recheck only active IDs. Cloning is single and requires permission to use the speaker's voice. Check clones with get_audio_voices. The API charges actual usage, which may differ from the estimate. Never resubmit to check progress.",
       inputSchema: z.strictObject({
-        request: audioRequest,
+        params: audioParams.optional(),
+        request: audioRequest
+          .optional()
+          .describe("Legacy audio request. Omit with params."),
         count: outputCount.optional(),
         billing: confirmedBilling,
         confirmed: z
@@ -79,9 +89,10 @@ export function registerAudioGeneration(
       },
     },
     async (
-      { request, count = 1, billing, confirmed, voice_rights_confirmed },
+      { billing, confirmed, voice_rights_confirmed, ...input },
       { signal },
     ) => {
+      const { request, count } = audioFields(input);
       const cloning = request.kind === "voice_clone";
       if (count > 1) {
         if (cloning) throw new Error("Clone only one voice at a time.");
@@ -142,9 +153,9 @@ export function registerAudioGeneration(
         throw new Error(uncertain);
       return reply({
         submitted: true,
-        task: task.data,
+        task: jobRecord(task.data),
         kind: "audio",
-        task_id: task.data.id,
+        ...jobReceipt(task.data.id),
         status: task.data.status,
       });
     },
