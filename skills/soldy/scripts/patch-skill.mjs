@@ -54,6 +54,7 @@ function urlText(text) {
   let decoded = text.replace(/[\t\r\n]/gu, "");
   for (let pass = 0; ; pass++) {
     const next = decodeHTML(decoded)
+      .replace(/\\([nrt\\])/gu, (_, code) => (code === "\\" ? "\\" : ""))
       .replace(/\\u([\da-f]{4})/giu, (_, hex) =>
         String.fromCharCode(Number.parseInt(hex, 16)),
       )
@@ -196,7 +197,7 @@ const ticketTypes = {
 function exampleArgs(body) {
   // The only unquoted keys accepted in the abbreviated examples are these.
   const fields = body.replace(
-    /"(?:\\.|[^"\\])*"|\b(?:type|media_ids?|file_size|filename|content_type|files|model_id|model|aspect_ratio|media_type|preset|source|page|page_size|query)(?=\s*:)/gu,
+    /"(?:\\.|[^"\\])*"|\b(?:type|media_ids?|file_size|filename|content_type|files|model_id|model|aspect_ratio|media_type|preset|source|voice_id|page|page_size|query)(?=\s*:)/gu,
     (key) => (key.startsWith('"') ? key : JSON.stringify(key)),
   );
   return JSON.parse(`{${fields}}`);

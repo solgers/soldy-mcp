@@ -316,7 +316,7 @@ export function registerMediaQueries(
     {
       title: "Explore generation models",
       description:
-        "Find models by media_type (or type) and optional model (or model_id). Use current IDs or listed aliases. Honor a compatible named model. Otherwise use the default when it fits, or a shortlisted model whose purpose matches the task. Check descriptions and live limits. For images or video, combine constraints for a recommendation and exclusions. For audio, pass only media_type and an optional model ID. Select a compatible voice with get_audio_voices.",
+        "Look up a model by model_id (or model) alone, or browse by media_type (or type). Read models[] for all media types. Use current IDs or listed aliases. Honor a compatible named model. Otherwise use the default when it fits, or a shortlisted model whose purpose matches the task. Check descriptions and live limits. For images or video, combine constraints for a recommendation and exclusions. For audio, use no other filters. Check kind for speech or voice_change and clone_vendors for cloning. Select a compatible voice with get_audio_voices.",
       inputSchema: modelQuery
         .partial({ media_type: true })
         .extend({ ...fieldAliases, type: typeAlias }),
@@ -324,7 +324,11 @@ export function registerMediaQueries(
     },
     async (query) => {
       const { type, media_type: previous, ...fields } = query;
-      const { media_type, registry } = await requestCatalog(client, query);
+      const { media_type, registry } = await requestCatalog(
+        client,
+        query,
+        "audio",
+      );
       return models(
         client,
         modelQuery.parse({

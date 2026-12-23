@@ -155,9 +155,9 @@ try {
     );
     if (
       !isRecord(catalog) ||
-      !Array.isArray(catalog.speech_models) ||
-      !catalog.speech_models.length ||
-      !isRecord(catalog.voice_change) ||
+      !Array.isArray(catalog.models) ||
+      !catalog.models.some((m) => m.kind === "speech") ||
+      !catalog.models.some((m) => m.kind === "voice_change") ||
       !Array.isArray(catalog.clone_vendors)
     )
       throw new Error("Audio Studio catalog is incomplete");

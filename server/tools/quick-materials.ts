@@ -1,14 +1,6 @@
-import { createHash } from "node:crypto";
-import { openAsBlob } from "node:fs";
-import { extname } from "node:path";
 import { z } from "zod";
 import type { SoldyAPIClient } from "../api/client.js";
-import { isLocalPath, resolveLocalFilePath } from "../api/files.js";
-import {
-  type HostedMedia,
-  type MediaKind,
-  withHostedMedia,
-} from "../api/hosted-media.js";
+import { type MediaKind, withHostedMedia } from "../api/hosted-media.js";
 
 const savedItem = z.object({
   id: z.string().startsWith("mlib_"),
@@ -29,7 +21,7 @@ export async function persistQuickReference(
   source: string,
   kind: MediaKind,
 ) {
-  async function store({ blob, name }: HostedMedia) {
+  return withHostedMedia(source, kind, async ({ blob, name }) => {
     const upload = await client.uploadBlob("/public/material", blob, name);
     if (upload.code !== 0)
       throw new Error(upload.msg || "Reference upload failed.");
@@ -43,22 +35,6 @@ export async function persistQuickReference(
       "quick_generation",
       workspaceId,
     );
-  }
-  if (hostedURL.safeParse(source).success)
-    return withHostedMedia(source, kind, store);
-  if (!client.supportsLocalFileUploads || !isLocalPath(source))
-    throw new Error("Provide a hosted HTTP(S) media URL.");
-  // Register local stdio inputs from the first upload, without downloading
-  // and uploading the returned storage URL a second time.
-  const path = resolveLocalFilePath(source);
-  const blob = await openAsBlob(path);
-  if (!blob.size) throw new Error("The reference file is empty.");
-  const hash = createHash("sha256");
-  for await (const chunk of blob.stream()) hash.update(chunk);
-  const ext = extname(path).toLowerCase();
-  return store({
-    blob,
-    name: `quick-${hash.digest("hex")}${/^\.[a-z0-9]{1,8}$/.test(ext) ? ext : ""}`,
   });
 }
 

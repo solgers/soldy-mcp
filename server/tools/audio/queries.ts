@@ -76,14 +76,24 @@ const preset = z.object({
 });
 
 export const voiceId = z.string().regex(/^audiovoice_[A-Za-z0-9_-]{1,64}$/);
-export const voiceQuery = z.strictObject({
-  source: z.enum(["presets", "cloned"]).default("presets"),
-  model: z.string().min(1).max(128).optional(),
-  voice_id: voiceId.optional(),
-  query: z.string().trim().min(1).max(200).optional(),
-  page: z.number().int().positive().optional(),
-  page_size: z.number().int().min(1).max(50).optional(),
-});
+export const voiceQuery = z
+  .strictObject({
+    source: z.enum(["presets", "cloned"]).default("presets"),
+    model: z.string().min(1).max(128).optional(),
+    voice_id: voiceId.optional(),
+    query: z.string().trim().min(1).max(200).optional(),
+    page: z.number().int().positive().optional(),
+    page_size: z.number().int().min(1).max(50).optional(),
+  })
+  .refine(
+    ({ source, model, query, page, page_size }) =>
+      source !== "cloned" || !(model || query || page || page_size),
+    "For cloned voices supply only an optional voice_id.",
+  )
+  .refine(
+    ({ source, voice_id }) => source !== "presets" || !voice_id,
+    "For presets omit voice_id.",
+  );
 export const audioTaskId = z.string().regex(/^audiotask_[A-Za-z0-9_-]{1,64}$/);
 export const audioTaskKind = z.enum(["speech", "voice_change"]);
 const progress = {
@@ -242,10 +252,6 @@ export function registerAudioVoices(
           voice_id: v.id,
           voice_type: "element",
         });
-        if (model || query || page || page_size)
-          throw new Error(
-            "For cloned voices supply only an optional voice_id.",
-          );
         if (voice_id)
           return reply({
             voice: withPair(await readVoice(client, workspace, voice_id)),
@@ -260,13 +266,13 @@ export function registerAudioVoices(
           .parse(response.data);
         return reply({ ...result, voices: result.voices.map(withPair) });
       }
-      if (!model && !voice_id)
+      if (!model)
         model = audioCatalog(
           await readCatalog(client, workspace),
         ).default_model_id;
-      if (!model || voice_id)
+      if (!model)
         throw new Error(
-          "For presets supply a model from get_models with media_type=audio and omit voice_id.",
+          "For presets supply a model from get_models with media_type=audio.",
         );
       const all = await readPresets(client, workspace, model);
       const term = query?.toLowerCase();

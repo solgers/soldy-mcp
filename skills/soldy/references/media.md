@@ -1,6 +1,6 @@
 # Media generation
 
-Choose `media_type` by the requested output. Use it with `get_models`, `get_quote` and `get_tasks`. For a script or prompt alone, return text. For an existing task, go straight to results.
+Choose `media_type` by the requested output. Use it to browse `get_models` and for `get_quote` and `get_tasks`. For a script or prompt alone, return text. For an existing task, go straight to results.
 
 | Output | `media_type` | Inputs |
 | --- | --- | --- |
@@ -10,7 +10,7 @@ Choose `media_type` by the requested output. Use it with `get_models`, `get_quot
 
 ## Prepare the inputs
 
-Check `get_models` for each new setup or change. Browse with just `media_type`. Honor compatible named models. Otherwise use `recommended_model_id` when available and explain `recommendation_reason` with the estimate. Compare `description` and optional `purpose` against the actual controls. Check Soldy options first on follow-ups. Use defaults only for unspecified settings. If the request cannot be met, explain the relevant limits or `exclusions` and offer alternatives. Ask before changing requirements, dropping references or splitting a generation.
+Check `get_models` for each new setup or change. Browse with just `media_type` or look up a known image, video or audio model by `model_id` alone. Read `models[]` in either case. Honor compatible named models. Otherwise use `recommended_model_id` when available and explain `recommendation_reason` with the estimate. Compare `description` and optional `purpose` against the actual controls. Check Soldy options first on follow-ups. Use defaults only for unspecified settings. If the request cannot be met, explain the relevant limits or `exclusions` and offer alternatives. Ask before changing requirements, dropping references or splitting a generation.
 
 ### Images and videos
 
@@ -19,6 +19,7 @@ Send known constraints together. Specify `model` or `mode` when requested. Pass 
 - Set `inputs` to the reference counts by kind. Use `{}` for text alone and omit `inputs` if unknown. When available, pass the complete `files` list with kind and known `duration`, `size_mb`, `format`, `width` and `height`. Check the actual files against slot limits. File durations refer to inputs.
 - For images use `image_intent` to narrow discovery (`masked_edit`, `high_resolution`, `typography`, `portrait`, `stylized` or `multiple_references`). Omit this hint from quotes and submissions. For video, prefer `default_model_id` when compatible.
 - For an image style library, use `include_styles=true` and select a returned `style_id`. Check whether the model uses `image_size` or `resolution`.
+- Upload local references once before quoting. On local stdio use `upload_material(local_path, media_type)` when the file is available to the server. Reuse the returned `reference` in both `get_quote` and creation, including retries. Never send filesystem paths in `params`.
 - Follow [Materials](material.md) for all references, including video soundtracks. For images and video, preserve order in `params.medias` with `{role, value}` entries. Use `image`, `video` or `audio` for ordinary references. Use `mode: "references"` for text, ordinary references or exact frames in video generation. For exact frames use only a combination listed in `frame_inputs` by `get_models` (`start_image` alone or paired with `end_image`). Respect the corresponding operation limits. Never replace an exact frame with a regular reference. Use `video_edit` or `video_extend` for source edits or extensions. A soundtrack uses ordinary material upload. Reserve `upload_audio` for private recordings.
 - Replace each resolved library mention with its `token` and put its paired `reference` in the model input slot. For a known asset without a token, set a unique `reference_key` such as `look` on the input and use `@material:[look]` in the prompt. A bare `@ActorLook1` does not bind a file. Count all selected product views against the file limits.
 - For a masked edit, verify `supports_image_mask` and use `image_to_image`. Put the base first in `params.input_assets.image_urls`, followed by any visual references. Pass one opaque black-and-white PNG of the same dimensions in `params.input_assets.image_mask_url` (white edits, black preserves). Exclude the mask from the reference count and list. Omit ratio, image_size, resolution and aspect_ratio. Do not combine `input_assets` with `medias`.
@@ -27,15 +28,15 @@ Send known constraints together. Specify `model` or `mode` when requested. Pass 
 
 ### Speech and voices
 
-For `media_type="audio"`, read `speech_models`, `voice_change`, `clone_vendors` and `limits`. Filter by `model` if specified. For general preset narration prefer a compatible `default_model_id`. For separate delivery instructions, effects or timed pauses, verify options, languages, limits and voice compatibility before recommending a model. If the connection needs audio consent, ask the user to reconnect and approve audio access. Preserve the user's text and requested settings. Choose the `params` fields by goal.
+For audio, select a `models[]` entry by `kind` (`speech` or `voice_change`). Check `clone_vendors` for training options and `limits` for workspace limits. For general preset narration prefer a compatible `default_model_id`. For separate delivery instructions, effects or timed pauses, verify options, languages, limits and voice compatibility before recommending a model. If the connection needs audio consent, ask the user to reconnect and approve audio access. Preserve the user's text and requested settings. Choose the `params` fields by goal.
 
 | Goal | Request |
 | --- | --- |
 | Text to speech | Set `model`, the exact script as `prompt`, and one voice. Speech is the default. Omit `language` when `languages` is empty. Include `speed` and vendor `options` only when supported. |
-| Voice change | Set `kind="voice_change"`, `recording` and one target voice compatible with `voice_change`. Put requested controls in `options.elevenlabs`. |
+| Voice change | Set `kind="voice_change"`, `recording` and one target voice compatible with the selected change model. Put requested controls in `options.elevenlabs`. |
 | Voice cloning | Set `kind="voice_clone"`, `vendor`, `name` and `recording`. Check sample limits. Pass `denoise` if requested. Use `sample_text` or `normalize_volume` only for vendors that support them. |
 
-- **Choose one voice.** Call `get_audio_voices` with `source="presets"` and the speech model ID or `voice_change.id`. Use `query` to narrow results and share `preview_url` for auditions. Copy the exact `voice_id` and `voice_type` pair into params. A preset uses `preset`. For `element`, use only a ready Soldy voice from `source="cloned"`. Check its `models` for speech or its vendor against `voice_change.target_voice_vendor` for voice change.
+- **Choose one voice.** Call `get_audio_voices` with `source="presets"` and the selected speech or voice change model ID. Use `query` to narrow results and share `preview_url` for auditions. Copy the exact `voice_id` and `voice_type` pair into params. A preset uses `preset`. For `element`, use only a ready Soldy voice from `source="cloned"`. Check its `models` for speech or its vendor against the selected model’s `target_voice_vendor` for voice change.
 - **Use an authorized recording.** Before uploading a sample for cloning, confirm that the user owns the voice or has the speaker's permission to clone it. Reuse the original `recording` receipt from `upload_audio` when available. Otherwise call `upload_audio` with exactly one host attachment in `file`, accessible HTTPS `source_url`, or `local_path` on local stdio. Follow the host's exposed file schema. A library material URL can be an upload source. Pass the entire private `recording` receipt, including `recording_id`, to the quote and creation tools in the same workspace. Keep source recordings and training samples private. Do not substitute a URL or a material ID. Never guess the duration. If the user only asked to upload, return the receipt and stop.
 
 ## Quote and approve

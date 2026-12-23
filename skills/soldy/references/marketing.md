@@ -1,6 +1,8 @@
 # Marketing Studio
 
-Use product assets and the user's goal to match a published ad template. Templates determine required assets and Hook support. Use [Recast Studio](recast.md) for a clip remake only after the user enters `/recast`. Otherwise use supported general media capabilities.
+Use product assets and the user's goal to match a published ad template. Templates determine required assets and Hook support. Use [Recast Studio](recast.md) for a clip remake only if the user explicitly selects Recast Studio by name or `/recast`.
+
+If the user wants review before sending anything to Soldy, present a short concept, product, presenter options and settings in chat first. Use only information already available. Label unverified template choices and settings as proposals. Wait for permission before catalog calls, asset transfer or opening a panel. Obtain separate approval of the final quote before generation.
 
 ## Choose a template
 

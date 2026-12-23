@@ -92,6 +92,8 @@ try {
     ),
   );
   if (!references.size) throw new Error("No public Soldy references found");
+  // The local helper still needs its guide even though the entry no longer advertises it.
+  references.add("references/convert-skill.md");
   for (const reference of references) {
     const path = `skills/soldy/${reference}`;
     add(path, read(path));

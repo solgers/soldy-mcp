@@ -18,7 +18,8 @@ Apply the following rules in order. A visible attachment does not prove that the
 
 1. Honor an explicit source or transfer method. If it cannot be used, explain the blocker and stop before switching methods. By default, reuse a valid receipt for the same file in the selected workspace. If the user explicitly requests a fresh upload, the content changed or the saved file is confirmed unavailable, upload that file again. Keep the other receipts. A matching filename alone does not establish identity.
 2. Resolve the requested file from the attachment, supplied path or named folder. For a filename alone, look for that exact name in the relevant location. Match available size, preview or checksum and ask if multiple candidates remain. Do not substitute an unrelated local file or a third-party URL.
-3. **Prefer direct upload** for a readable local file when the host can PUT raw bytes and the connection exposes both `upload_ticket` and `upload_complete`. This takes priority over host file forwarding. Use the fallback table only if direct transfer is unavailable or definitively failed and the user did not require it.
+3. On local stdio, when `upload_material` exposes `local_path` and the MCP process can read the file, upload it once with `upload_material(local_path, media_type)`. Reuse its `reference` for both quote and creation. Keep paths out of `medias` and `input_assets`.
+4. **Prefer direct upload** for other connections with a readable local file when the host can PUT raw bytes and the connection exposes both `upload_ticket` and `upload_complete`. This takes priority over host file forwarding. Use the fallback table only if direct transfer is unavailable or definitively failed and the user did not require it.
 
 ## Direct upload
 

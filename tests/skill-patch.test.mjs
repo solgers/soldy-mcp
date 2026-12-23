@@ -528,6 +528,10 @@ test("an encoded signature in an untouched HTML asset blocks an unrelated edit",
     "&#38;Si\tgnature=",
     "&amp;&NewLine;Sig&#x9;nature=",
     "&amp;%0A%73ig=",
+    "&Signa\\nture=",
+    "&s\\rig=",
+    "&S\\tignature=",
+    "&amp;Si\\\\ngnature=",
     "&amp;%7\n3ig=",
   ]) {
     const source = {
@@ -659,6 +663,12 @@ test("only validated whole calls reach the copy and preserve queries verbatim", 
     'models_get({"model_id":"a","model":"b"})',
     'models_list({"type":"audio","aspect_ratio":"1:1"})',
     'list_voices({"page_size":999})',
+    'list_voices({source:"cloned",page_size:16})',
+    'list_voices({source:"cloned",page:2})',
+    'list_voices({source:"cloned",query:"a"})',
+    'list_voices({source:"cloned",model:"seed-tts-3.0"})',
+    'list_voices({source:"presets",voice_id:"audiovoice_demo"})',
+    'list_voices({voice_id:"audiovoice_demo"})',
     'media_upload_and_confirm({type:"image",file:null})',
   ];
   const calls = [...valid, ...invalid];

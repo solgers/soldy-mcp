@@ -31,12 +31,7 @@ import {
 import { type QuickModel, quickModels } from "./quick-models.js";
 import { quoteQuery, resolveQuickSettings } from "./quick-quote.js";
 import { audioResult, quickDetails, quickReferences } from "./quick-result.js";
-import {
-  localParams,
-  params,
-  publicMode,
-  visualFields,
-} from "./visual-input.js";
+import { params, publicMode, visualFields } from "./visual-input.js";
 
 type ApprovedItem = { workspace_id: string };
 
@@ -555,7 +550,6 @@ export function registerGenerationTools(
   registerGenerationResult(server, webUrl);
   const quoteReminder =
     "Show the get_quote estimate and wait for user approval. The result card opens on submission, including count. Pass the returned jobs array directly to jobs_wait when nonempty. Reuse the card. Recheck only active IDs.";
-  const settingsSchema = client.supportsLocalFileUploads ? localParams : params;
   const sharedSettings = {
     model: quoteQuery.shape.model,
     mode: quoteQuery.shape.mode,
@@ -563,7 +557,7 @@ export function registerGenerationTools(
     prompt: params.shape.prompt,
     ratio: params.shape.ratio,
     parameters: quoteQuery.shape.parameters,
-    input_assets: settingsSchema.shape.input_assets,
+    input_assets: params.shape.input_assets,
   };
   const mediaType = z.enum(["image", "video"]);
   const taskInput = { media_type: mediaType, job_id: z.string().min(1) };
@@ -597,7 +591,7 @@ export function registerGenerationTools(
       description: `Create a Quick video. Set params.count for 1-6 videos with identical settings. For count above 1, pass the quoted prompt, references, settings, billing and confirmed=true. Use create_video_batch for different settings. Use general video generation for ads, UGC, product presentations and reference-based tasks when supported by the selected model. Check get_models (media_type=video) for each new or changed setup. Keep the requested duration when supported. Ask before changing explicit choices. ${quoteReminder}`,
       inputSchema: videoSchema
         .pick({ billing: true, confirmed: true })
-        .extend({ params: settingsSchema }),
+        .extend({ params }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -625,11 +619,10 @@ export function registerGenerationTools(
         singleBilling.parse(billing),
         args.model,
       );
-      const { input_assets, ...controls } = args;
-      const { prompt, project_id, ...settings } = videoRequest(controls);
+      const { prompt, project_id, ...settings } = videoRequest(args);
       await resolveQuickSettings(
         client,
-        { media_type: "video", ...settings, input_assets },
+        { media_type: "video", ...settings },
         { prompt },
         registry,
       );
@@ -685,7 +678,7 @@ export function registerGenerationTools(
       description: `Create a Quick image. Use params.count for identical settings in one task, with the same count and billing as get_quote. Use create_image_batch for different settings. Check get_models (media_type=image) for valid model and mode combinations. ${quoteReminder} Use a fresh request_id per approved submission. If the outcome is uncertain, retry with the same request_id and identical inputs.`,
       inputSchema: imageSchema
         .pick({ billing: true, request_id: true })
-        .extend({ params: settingsSchema }),
+        .extend({ params }),
       annotations: {
         readOnlyHint: false,
         destructiveHint: true,
@@ -760,13 +753,11 @@ export function registerGenerationTools(
         const { prompt, project_id, ...settings } = imageRequest(args);
         const { parameters } = await resolveQuickSettings(
           client,
-          quoteQuery
-            .extend({ input_assets: settingsSchema.shape.input_assets })
-            .parse({
-              ...settings,
-              media_type: "image",
-              parameters: { ...settings.parameters, num_images: 1 },
-            }),
+          quoteQuery.parse({
+            ...settings,
+            media_type: "image",
+            parameters: { ...settings.parameters, num_images: 1 },
+          }),
           { prompt },
           registry,
         );

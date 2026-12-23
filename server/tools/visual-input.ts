@@ -156,7 +156,7 @@ const visualSettings = {
     .record(name, z.union([asset, z.array(asset)]))
     .optional()
     .describe(
-      "Model-specific slots, including image_urls and image_mask_url for masked edits. Use instead of medias.",
+      "Model-specific slots, including image_urls and image_mask_url for masked edits. Use instead of medias. Upload local files first and reuse their reference objects for quote and creation.",
     ),
   video_seconds: z.record(name, z.number().positive()).optional(),
 };
@@ -169,13 +169,6 @@ export const params = z
   .describe(
     "Image or video settings. Put supported model controls directly here, including watermark if available. Keep billing, confirmed and request_id outside params.",
   );
-// Local paths are resolved by the stdio upload flow only for single submissions.
-const localSlot = z.union([z.string().min(1), asset]);
-export const localParams = params.extend({
-  input_assets: z
-    .record(name, z.union([localSlot, z.array(localSlot)]))
-    .optional(),
-});
 export const indexedRequest = z.strictObject({
   index: z.int().nonnegative(),
   params: params.extend({ count: z.literal(1).optional() }),

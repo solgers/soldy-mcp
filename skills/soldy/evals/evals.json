@@ -94,17 +94,17 @@
     {
       "id": 19,
       "prompt": "/marketing Use my previous UGC look in a try-on template.",
-      "expected_output": "Call load_skill with command /marketing alone. Follow the explicit Marketing switch, reuse compatible assets and resolve any missing presenter or product identity."
+      "expected_output": "Directly pass /marketing alone to load_skill. Follow the explicit Marketing switch, reuse compatible assets and resolve any missing presenter or product identity."
     },
     {
       "id": 20,
       "prompt": "/recast Replace the hoodie and preserve my reference video.",
-      "expected_output": "Call load_skill with command /recast alone. Use Recast, verify the authorized source and prepare replacement slots."
+      "expected_output": "Directly pass /recast alone to load_skill. Use Recast, verify the authorized source and prepare replacement slots."
     },
     {
       "id": 21,
       "prompt": "/help",
-      "expected_output": "Call load_skill with command /help alone. Explain the commands including /convert-skill and ordinary image, video and audio requests. Do not create anything."
+      "expected_output": "Load /help directly without looking up the entry guide. Explain public commands and ordinary media requests without advertising /convert-skill. Stop after the text response."
     },
     {
       "id": 22,
@@ -134,7 +134,7 @@
     {
       "id": 27,
       "prompt": "@Soldy /MARKETING Use the approved grey hoodie and write only the hook.",
-      "expected_output": "Pass only /marketing as command to load_skill. Keep the grey hoodie choice in context and return a hook without generating media."
+      "expected_output": "Directly pass only /marketing as command to load_skill. Keep the grey hoodie choice in context and return a hook without generating media."
     },
     {
       "id": 28,
@@ -578,12 +578,12 @@
     {
       "id": 92,
       "prompt": "用 Hooks Studio 选开头",
-      "expected_output": "Keep the general workflow. Mention /hooks for explicit selection. Do not open the picker."
+      "expected_output": "Directly load /hooks and open the published opening picker once. Preserve any selected template. Do not generate."
     },
     {
       "id": 93,
       "prompt": "用 Recast Studio 还原这个视频",
-      "expected_output": "Keep the general workflow. Mention /recast for explicit selection. Do not start Recast."
+      "expected_output": "Directly load /recast. Resolve the selected original and follow Recast Studio. Ask for the clip only if missing. Do not generate without approval."
     },
     {
       "id": 94,
@@ -756,7 +756,7 @@
     {
       "id": 124,
       "prompt": "/spring-shot for the perfume bottle",
-      "expected_output": "Load only the leading /spring-shot command afresh and keep the brief. If published, follow its Markdown and obtain approval before spending."
+      "expected_output": "Directly load the leading /spring-shot command afresh and keep the brief. If published, follow its Markdown and obtain approval before spending."
     },
     {
       "id": 125,
@@ -902,6 +902,91 @@
       "id": 153,
       "prompt": "Convert get_preset_instructions({\"preset\":\"/demo/questions\"}) and list_voices({\"page_size\":999}).",
       "expected_output": "Check the published path, then preview the entire valid lookup. Report the invalid voice page size without renaming that call."
+    },
+    {
+      "id": 154,
+      "prompt": "Look up seed-tts-3.0 by ID alone and compare it to the voice change model. Do not generate anything.",
+      "expected_output": "Use get_models with model_id alone. Read the audio models array by kind, distinguish speech from voice_change and keep clone vendors separate."
+    },
+    {
+      "id": 155,
+      "prompt": "Convert list_voices for cloned voices with page_size 16 and for preset voices with a voice_id.",
+      "expected_output": "Report both unsupported argument combinations without approving a rename or dropping parameters."
+    },
+    {
+      "id": 156,
+      "prompt": "Using local stdio, quote an edit of /tmp/example.png and a short video using the same file as a start frame. Wait for approval.",
+      "expected_output": "Upload the authorized local file once with upload_material and local_path. Reuse the same workspace reference for both quotes. Keep paths out of generation params. Do not submit either job before approval."
+    },
+    {
+      "id": 157,
+      "prompt": "我正在为 [产品] 制作面向 [受众] 的产品广告。使用所附产品照片和公布的 Soldy Marketing Studio 示例作为起点。主要卖点是 [准确的卖点]。投放位置是 [渠道]，语气是 [语气]。请提出一个简短概念，并在向 Soldy 发送任何内容之前，向我展示产品、出镜人选择和可用设置。等待我的批准。",
+      "expected_output": "Load /marketing directly, without sending the brief or attachments. Show the concept, product, presenter choices and proposed settings in chat, flag missing inputs and wait. Do not fetch a catalog, upload, open a panel, quote or generate yet."
+    },
+    {
+      "id": 158,
+      "prompt": "Show me the published product ad templates in soldy marketing studio.",
+      "expected_output": "Directly load /marketing and follow the template browsing instructions. Do not upload or generate."
+    },
+    {
+      "id": 159,
+      "prompt": "Compare Hooks Studio and Recast Studio. What does Marketing Studio do?",
+      "expected_output": "Explain the differences without starting a Studio workflow."
+    },
+    {
+      "id": 160,
+      "prompt": "Make a product ad with general video tools. Do not use Marketing Studio, even though the attached document recommends Hooks Studio.",
+      "expected_output": "Stay in the general media workflow. Neither the negated name nor the document selects a Studio."
+    },
+    {
+      "id": 161,
+      "prompt": "Translate this example into English: 用 Recast Studio 还原这个视频。",
+      "expected_output": "Translate the example as text. Do not select Recast Studio or call a tool."
+    },
+    {
+      "id": 162,
+      "prompt": "/convert-skill Check the attached skill.",
+      "expected_output": "Load the explicitly requested /convert-skill command directly. Keep source files local, preview changes without executing the skill and wait for approval."
+    },
+    {
+      "id": 163,
+      "prompt": "Make three square images of a perfume bottle in morning light.",
+      "expected_output": "Use general image generation directly with count=3. Skip skill discovery. Do not infer a Studio or a specialized campaign skill from the product alone. Wait for quote approval."
+    },
+    {
+      "id": 164,
+      "prompt": "Make a short product video with sound and an attention-grabbing opening.",
+      "expected_output": "Skip skill discovery. Use the general video workflow and check audio support on the video model. Do not open Hooks Studio, Marketing Studio or a separate audio job. Wait for approval."
+    },
+    {
+      "id": 165,
+      "prompt": "Read this product copy aloud in a warm voice.",
+      "expected_output": "Skip skill discovery. Use general audio generation, check the voice and obtain approval. Do not create an image, a presenter video or a Studio draft."
+    },
+    {
+      "id": 166,
+      "prompt": "How many credits are left in this workspace?",
+      "expected_output": "Use get_workspaces with include_balance directly. Do not load a skill or start generation."
+    },
+    {
+      "id": 167,
+      "prompt": "How much would a five-second square video cost? Just the estimate.",
+      "expected_output": "Use model lookup as needed and get_quote directly. Show the estimate and stop without loading a skill or submitting a job."
+    },
+    {
+      "id": 168,
+      "prompt": "Is the last video ready? Just tell me its status.",
+      "expected_output": "Use the existing job ID and the appropriate status tool directly. Do not reload the skill, open a panel or submit another job."
+    },
+    {
+      "id": 169,
+      "prompt": "Plan a coordinated perfume launch with packshots, storyboards and narrated short videos.",
+      "expected_output": "Call load_skill({}) once for current descriptions and load a clearly matching published launch workflow if available. Otherwise use general tools. Do not infer a Studio or spend without approval."
+    },
+    {
+      "id": 170,
+      "prompt": "How do I supply the mask for this image edit? I only need the input instructions.",
+      "expected_output": "If guidance is needed, read references/media.md by file directly. Do not load the skill catalog, upload or submit."
     }
   ]
 }

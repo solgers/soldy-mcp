@@ -303,6 +303,7 @@ export function modelCatalog(
 export async function requestCatalog(
   client: SoldyAPIClient,
   input: Record<string, unknown>,
+  fallback?: "audio",
 ): Promise<{
   media_type: "image" | "video" | "audio";
   registry: QuickModel[];
@@ -326,6 +327,10 @@ export async function requestCatalog(
   const matches = catalogs.filter((c) =>
     c.registry.some((m) => m.id === id || m.aliases?.includes(id)),
   );
+  // Discovery can try the workspace audio catalog on a miss. A visual hit
+  // must not require audio consent. Quotes still require an explicit audio type.
+  if (!matches.length && fallback)
+    return { media_type: fallback, registry: [] };
   if (!matches[0] || matches.length !== 1)
     throw new Error("Specify media_type or type for this model.");
   return matches[0];

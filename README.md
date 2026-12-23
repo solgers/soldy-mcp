@@ -6,29 +6,26 @@ Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Con
 
 ## Workflow commands
 
-In a chat with Soldy selected, start a request with a command. For example, send `/marketing Make a UGC try-on ad for the navy hoodie I just selected`. The assistant matches a published example. Ask to browse if you prefer to choose one yourself. Generation needs a quote and confirmation.
+Routine generation, queries and task follow-ups use tools directly. A slash command or a request to use a named Studio loads the selected command directly. For example, send `/marketing Make a UGC try-on ad for the navy hoodie I just selected`. The assistant matches a published example. Ask to browse if you prefer to choose one yourself. Generation needs a quote and confirmation.
 
 | Command | Purpose |
 | --- | --- |
 | `/marketing` | Use a Marketing Studio template |
 | `/hooks` | Use the Hooks Studio workflow |
 | `/recast` | Remake an authorized reference clip in Recast Studio |
-| `/convert-skill` | [Convert an existing skill](skills/soldy/references/convert-skill.md) and report compatibility gaps |
 | `/help` | Explain the commands without generating |
 
-These are chat commands. The assistant keeps the user's brief in context and sends only the leading token to the existing read-only tool, for example `load_skill({"command":"/marketing"})`. Soldy resolves the token from the tool arguments. It does not publish MCP prompts or require a client slash menu.
+These are chat commands. The assistant keeps the user's brief in context and sends only the selected command token to the existing read-only tool, for example `load_skill({"command":"/marketing"})`. Soldy resolves the token from the tool arguments. It does not publish MCP prompts or require a client slash menu.
 
-`load_skill({})` still reads the entry guide. `load_skill({"file":"references/marketing.md"})` reads the same guide as `/marketing`. Choose one selector at a time. Commands are case-insensitive and must match a whole token. Unknown commands and conflicting selectors return a tool error. The read-only directory has no `load_skill` tool.
+`load_skill({"file":"references/marketing.md"})` reads the same guide as `/marketing`. Choose one selector at a time. Commands are case-insensitive and must match a whole token. Unknown commands and conflicting selectors return a tool error. The read-only directory has no `load_skill` tool.
 
 Admin operators manage public commands under **Template Library → MCP Skills**. Type instructions or upload UTF-8 `.txt`, `.md` or `.markdown` files up to 128 KiB. When `SKILL.md` starts with YAML front matter, its `name` supplies the command and its `description` supplies the matching text (up to 1,024 characters). The editor keeps the body below the header. Describe the intended outcome and when to use the skill. Save a draft before publishing.
 
-On a new natural-language request, `load_skill({})` and `load_skill({"file":"SKILL.md"})` include the live published commands and descriptions. The host model selects a clear match by meaning, then loads just that command's instructions. The list also appears in `/help`. Explicit choices take precedence. A missing catalog leaves the bundled guide available. Studio selection and spending still require explicit user intent.
+For a new specialized or multi-step creative goal without a chosen workflow, `load_skill({})` and `load_skill({"file":"SKILL.md"})` include the live published commands and descriptions. The host model selects a clear match by meaning, then loads just that command's instructions. The list also appears in `/help`. Explicit choices take precedence. A missing catalog leaves the bundled guide available. Studio selection and spending still require explicit user intent.
 
 Only published instructions are returned for the command. Saving another draft leaves that version live. Unpublishing removes it from new reads and keeps the draft. Do not put secrets in published guides. Existing clients must refresh the tool schema once when upgrading from the fixed command list. Subsequent publications require no reconnect.
 
-Attach a `.skill` archive or paste a workflow and ask `/convert-skill`. The assistant previews direct tool and parameter changes and reports model compatibility and platform dependencies in chat. Only approved changes are applied to a copy. The package keeps its original language, prompts and steps without added Studio routes or Soldy runtime rules. With no explicit tool names the source stays untouched. Conversion never runs or uploads the skill.
-
-Ordinary image, video, audio, product-ad and reference-based requests use general media capabilities. The skill routes new requests to a Studio only for a leading `/marketing`, `/hooks` or `/recast`. These commands do not change which tools the connection exposes.
+Ordinary image, video, audio, product-ad and reference-based requests use general media capabilities. A leading Studio command or an explicit request to use Marketing Studio, Hooks Studio or Recast Studio anywhere in the brief selects the matching workflow. Asking to start from a named Studio’s published examples counts. Questions, negations and names inside supplied files do not. Honor requests for review before transferring assets or the brief. These commands do not change which tools the connection exposes.
 
 ## Soldy CLI
 
@@ -321,7 +318,9 @@ environment variable instead; it always takes precedence. Get an API key at
 **Shared queries for image, video and audio generation**
 
 On the full MCP server, pass `media_type` as `image`, `video` or `audio` to
-`get_models`, `get_quote` and `get_tasks`. Use the requested output type even
+`get_models`, `get_quote` and `get_tasks`. For a known ID, `get_models` also accepts
+`model_id` alone and returns matches in `models[]` for all three media types.
+Use the requested output type even
 when the references have another type. Marketing and Recast keep their own tools.
 
 Every Soldy model has a `description` of its capabilities. Selected models also have
@@ -367,6 +366,11 @@ Use only a `unique` exact name in the requested source. Ask for a selection
 when multiple matches or incomplete results prevent resolving the name.
 Generated image search covers one fetched page. Names are scoped lookups,
 so an old ordinal or a renamed item cannot establish a selection.
+
+For local stdio, upload each new local reference once with `upload_material` using
+`local_path` and `media_type`. Reuse its `reference` for both `get_quote` and
+image or video creation. File paths in `params.input_assets` are rejected on
+all connections, including single submissions.
 
 For Quick, place the selected `token` in the prompt and pass its paired
 `reference` in the file slot from `get_models`. Keep the original `url`,
@@ -534,7 +538,7 @@ Use the full MCP connection over stdio or authorized HTTP. Audio Studio keeps
 personal voices and recordings under the user and organization. MCP shows
 only your own audio tasks. The read-only directory omits Audio Studio.
 
-1. Call `get_models` with `media_type="audio"` for current models and limits. For general preset narration, use `default_model_id` (`seed-tts-3.0` when available) if it fits the chosen voice and settings. Compare the `speech_models` entries for specialized controls. For voice conversion and cloning, check `voice_change` and `clone_vendors`. Use `get_audio_voices` for preset previews or your cloned voices.
+1. Call `get_models` with `media_type="audio"` for current models and limits. For general preset narration, use `default_model_id` (`seed-tts-3.0` when available) if it fits the chosen voice and settings. Read `models[]` by `kind` (`speech` or `voice_change`). For voice cloning, check `clone_vendors`. Use `get_audio_voices` for preset previews or your cloned voices.
 2. For voice change or cloning, use `upload_audio` with an authorized recording. Keep the returned `recording` receipt. For video references, use the regular material upload flow.
 3. Call `get_quote` with `media_type="audio"` and a `request` of kind `speech`, `voice_change` or `voice_clone`. After the user approves the settings and estimate, submit `create_audio` once with the same request, billing and `confirmed=true`. Cloning also requires explicit confirmation of voice rights.
 4. Wait for new recordings with `jobs_wait` using indexed recording IDs. Use `get_tasks` for history or the finished MP3’s `output_url`. To reopen a recording, call `show_quick_result` with `media_type="audio"` and `job_id`. Check clone status with `get_audio_voices` and the returned voice ID.

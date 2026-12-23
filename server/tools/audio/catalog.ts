@@ -97,27 +97,29 @@ function guided<T extends Record<string, unknown>>(entry: T, fallback: Guide) {
 }
 
 export function audioCatalog(catalog: Catalog, model?: string) {
-  const speech_models = catalog.speech_models
+  const speechModels = catalog.speech_models
     .filter((m) => !model || m.id === model)
     .map((m) =>
       guided(
-        m,
+        { ...m, kind: "speech" },
         speech.get(m.id) ?? {
           description:
             "Synthesize speech from a script using a compatible voice.",
         },
       ),
     );
-  const preferred = speech_models.findIndex((m) => m.id === defaultSpeech);
-  if (preferred > 0)
-    speech_models.unshift(...speech_models.splice(preferred, 1));
+  const preferred = speechModels.findIndex((m) => m.id === defaultSpeech);
+  if (preferred > 0) speechModels.unshift(...speechModels.splice(preferred, 1));
   const change = catalog.voice_change;
   const voice_change =
     !model || change.id === model
-      ? guided(change, {
-          description:
-            "Convert a recorded performance to a compatible target voice.",
-        })
+      ? guided(
+          { ...change, kind: "voice_change" },
+          {
+            description:
+              "Convert a recorded performance to a compatible target voice.",
+          },
+        )
       : undefined;
 
   // A vendor's clone training model may differ from the selected playback model.
@@ -127,7 +129,7 @@ export function audioCatalog(catalog: Catalog, model?: string) {
         !model ||
         v.model === model ||
         v.vendor === voice_change?.target_voice_vendor ||
-        speech_models.some((m) => m.can_use_clones && m.vendor === v.vendor),
+        speechModels.some((m) => m.can_use_clones && m.vendor === v.vendor),
     )
     .map((v) =>
       guided(v, {
@@ -136,14 +138,15 @@ export function audioCatalog(catalog: Catalog, model?: string) {
           "Create a reusable voice from an authorized sample.",
       }),
     );
-  if (!speech_models.length && !clone_vendors.length && !voice_change)
-    throw new Error("Unknown audio model. Omit model to list available IDs.");
+  if (!speechModels.length && !clone_vendors.length && !voice_change)
+    throw new Error(
+      "Unknown model. Specify media_type and omit model to list available IDs.",
+    );
   return {
     media_type: "audio",
     ...(preferred >= 0 && { default_model_id: defaultSpeech }),
-    speech_models,
+    models: voice_change ? [...speechModels, voice_change] : speechModels,
     clone_vendors,
-    voice_change,
     limits: catalog.limits,
   };
 }
