@@ -160,9 +160,17 @@ client missed the event. Restart a local stdio process to pick up a new
 package. Publishing a skill does not trigger a deployment notification.
 
 Use Node 22 LTS or newer. Build with `bun run build` and start with
-`bun run start:http`. For development, `bun run dev:http` loads the MCP
-service's `.env.local`. Use [the local environment example](config-examples/http.env.example)
-with the ports for your development slot.
+`bun run start:http`.
+
+For local development, run `make dev` and then `make mcp` from the repository
+root. The stack sets the variables below for the API and MCP, generates their
+shared secret and uses this checkout's ports. `make mcp` waits for both services
+and prints the client commands. The server restarts when its source changes, and
+connected clients keep their authorization. Use `make logs SERVICE=mcp` and
+`make stop SERVICE=mcp` to manage it.
+
+To run MCP without that stack, `bun run dev:http` loads the MCP service's
+`.env.local`. Start from [the local environment example](config-examples/http.env.example).
 
 | Service | Required configuration |
 | --- | --- |

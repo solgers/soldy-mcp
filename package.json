@@ -23,7 +23,7 @@
     "dev": "tsx server/index.ts",
     "start": "node dist/index.js",
     "start:http": "node dist/http.js",
-    "dev:http": "node --env-file-if-exists=.env.local --import tsx server/http.ts",
+    "dev:http": "node --watch --env-file-if-exists=.env.local --import tsx server/http.ts",
     "lint": "biome check src/ server/ tests/ scripts/ web/src/",
     "lint:fix": "biome check --write src/ server/ tests/ scripts/ web/src/",
     "test:package": "bun run build && tsx tests/package.ts",
