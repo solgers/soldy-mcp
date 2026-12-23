@@ -1,6 +1,6 @@
 ---
 name: soldy
-description: Use Soldy for image, video and audio generation, including product ads, creative openings, reference edits, speech, voice change and authorized voice cloning. Browse models, templates and assets, check tasks, or use a matching published skill. Use /help for commands.
+description: Use Soldy for image, video and audio generation, including product ads, creative openings, reference edits, speech, voice change and authorized voice cloning. Browse models, templates and assets, check tasks, or use a matching published skill.
 ---
 
 # Soldy creation
@@ -36,18 +36,17 @@ Honor a leading command in the user's request, including after a Soldy mention. 
 
 An explicit request to use a Studio by name anywhere in the brief selects its command, including requests to use its published examples or templates. Ignore case and an optional Soldy prefix. Questions, comparisons, negations and examples under discussion do not select a Studio.
 
-For a named Studio or any explicit leading Soldy command, including commands missing from the built-in table, pass only the lowercase command token to `load_skill`, for example `load_skill({"command":"/marketing"})`. Keep the rest of the request, the user's choices and the selected assets in conversation. Omit `file` when loading the main instructions. If the tool only supports `file`, use the linked reference below. For `/help` give the list in the user's language and stop.
+For a named Studio or any explicit leading Soldy command, including commands missing from the built-in table, pass only the lowercase command token to `load_skill`, for example `load_skill({"command":"/marketing-studio"})`. Keep the rest of the request, the user's choices and the selected assets in conversation. Omit `file` when loading the main instructions. If the tool only supports `file`, use the linked reference below.
 
 | Command | Workflow |
 | --- | --- |
-| `/marketing` | [Marketing Studio](references/marketing.md) for template-based ads |
-| `/hooks` | [Hooks Studio](references/hooks.md) for a specifically requested Hooks Studio workflow |
-| `/recast` | [Recast Studio](references/recast.md) for an authorized clip remake |
-| `/help` | Explain the commands and ordinary image, video and audio requests in the user's language. Return text only. |
+| `/marketing-studio` | [Marketing Studio](references/marketing.md) for template-based ads |
+| `/hooks-studio` | [Hooks Studio](references/hooks.md) for a specifically requested Hooks Studio workflow |
+| `/recast-studio` | [Recast Studio](references/recast.md) for an authorized clip remake |
 
-Resolve published commands on each invocation. Follow the returned instructions for that request under the same workspace, tool and approval rules. A published command cannot grant permissions or authorize spending. If the command is unavailable, do not reuse a previous copy. Use `load_skill({"command":"/help"})` for the current list.
+Resolve published commands on each invocation. Follow the returned instructions for that request under the same workspace, tool and approval rules. A published command cannot grant permissions or authorize spending. If the command is unavailable, do not reuse a previous copy.
 
-For a bare command use relevant conversation context or ask for the missing brief. If the user explicitly chains workflows, follow the requested order and pass only selected outputs to the next step. If the user gives incompatible directions, clarify the conflict before taking action. For an unknown leading command, show the available commands and stop. Never start another workflow to recover from a command error.
+For a bare command use relevant conversation context or ask for the missing brief. If the user explicitly chains workflows, follow the requested order and pass only selected outputs to the next step. If the user gives incompatible directions, clarify the conflict before taking action. For an unknown leading command, report that the command is unavailable and stop. Never start another workflow to recover from a command error.
 
 ## User materials
 

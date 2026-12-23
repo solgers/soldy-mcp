@@ -176,7 +176,7 @@ function createTemplateBrowser({
   setTabs(tabs);
   function nearEnd() {
     return (
-      viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop < 48
+      viewport.scrollHeight - viewport.scrollTop <= 2 * viewport.clientHeight
     );
   }
   viewport.addEventListener(
@@ -186,7 +186,7 @@ function createTemplateBrowser({
     },
     { passive: true },
   );
-  // The initial three previews can fit in a single row without native overflow.
+  // A short or filtered page can fit without native overflow.
   viewport.addEventListener(
     "wheel",
     (e) => {

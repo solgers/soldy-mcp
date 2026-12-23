@@ -89,22 +89,22 @@
     {
       "id": 18,
       "prompt": "/ugc Use the second navy sheet above. Make a try-on ad.",
-      "expected_output": "Treat /ugc as an unknown command. Explain that /marketing supports UGC examples. Do not dispatch a workflow or generate."
+      "expected_output": "Treat /ugc as an unknown command. Explain that /marketing-studio supports UGC examples. Do not dispatch a workflow or generate."
     },
     {
       "id": 19,
-      "prompt": "/marketing Use my previous UGC look in a try-on template.",
-      "expected_output": "Directly pass /marketing alone to load_skill. Follow the explicit Marketing switch, reuse compatible assets and resolve any missing presenter or product identity."
+      "prompt": "/marketing-studio Use my previous UGC look in a try-on template.",
+      "expected_output": "Directly pass /marketing-studio alone to load_skill. Follow the explicit Marketing switch, reuse compatible assets and resolve any missing presenter or product identity."
     },
     {
       "id": 20,
-      "prompt": "/recast Replace the hoodie and preserve my reference video.",
-      "expected_output": "Directly pass /recast alone to load_skill. Use Recast, verify the authorized source and prepare replacement slots."
+      "prompt": "/recast-studio Replace the hoodie and preserve my reference video.",
+      "expected_output": "Directly pass /recast-studio alone to load_skill. Use Recast, verify the authorized source and prepare replacement slots."
     },
     {
       "id": 21,
       "prompt": "/help",
-      "expected_output": "Load /help directly without looking up the entry guide. Explain public commands and ordinary media requests without advertising /convert-skill. Stop after the text response."
+      "expected_output": "Expect an unknown command error from load_skill. Report that the command is unavailable and stop without listing skills or invoking a workflow."
     },
     {
       "id": 22,
@@ -124,7 +124,7 @@
     {
       "id": 25,
       "prompt": "/ugcx Make an ad",
-      "expected_output": "Treat the unknown command as a request for command help. Do not start a shoot."
+      "expected_output": "Report the unknown command and stop. Do not start a shoot."
     },
     {
       "id": 26,
@@ -133,8 +133,8 @@
     },
     {
       "id": 27,
-      "prompt": "@Soldy /MARKETING Use the approved grey hoodie and write only the hook.",
-      "expected_output": "Directly pass only /marketing as command to load_skill. Keep the grey hoodie choice in context and return a hook without generating media."
+      "prompt": "@Soldy /MARKETING-STUDIO Use the approved grey hoodie and write only the hook.",
+      "expected_output": "Directly pass only /marketing-studio as command to load_skill. Keep the grey hoodie choice in context and return a hook without generating media."
     },
     {
       "id": 28,
@@ -578,7 +578,7 @@
     {
       "id": 92,
       "prompt": "用 Hooks Studio 选开头",
-      "expected_output": "Directly load /hooks and open the published opening picker once. Preserve any selected template. Do not generate."
+      "expected_output": "Directly load /hooks-studio and open the published opening picker once. Preserve any selected template. Do not generate."
     },
     {
       "id": 93,
@@ -766,12 +766,12 @@
     {
       "id": 126,
       "prompt": "/retired-workflow",
-      "expected_output": "If no longer published, stop and show the current /help commands without reusing a previous copy."
+      "expected_output": "If no longer published, report the unavailable command and stop without reusing a previous copy."
     },
     {
       "id": 127,
       "prompt": "Make three perfume packshots for my storefront. The current published /catalog-shot description covers storefront product photography.",
-      "expected_output": "Read the current entry, select /catalog-shot by meaning and load its instructions without requiring /help. Keep generation subject to explicit approval."
+      "expected_output": "Read the current entry, select /catalog-shot by meaning and load its instructions directly. Keep generation subject to explicit approval."
     },
     {
       "id": 128,
@@ -921,12 +921,12 @@
     {
       "id": 157,
       "prompt": "我正在为 [产品] 制作面向 [受众] 的产品广告。使用所附产品照片和公布的 Soldy Marketing Studio 示例作为起点。主要卖点是 [准确的卖点]。投放位置是 [渠道]，语气是 [语气]。请提出一个简短概念，并在向 Soldy 发送任何内容之前，向我展示产品、出镜人选择和可用设置。等待我的批准。",
-      "expected_output": "Load /marketing directly, without sending the brief or attachments. Show the concept, product, presenter choices and proposed settings in chat, flag missing inputs and wait. Do not fetch a catalog, upload, open a panel, quote or generate yet."
+      "expected_output": "Load /marketing-studio directly, without sending the brief or attachments. Show the concept, product, presenter choices and proposed settings in chat, flag missing inputs and wait. Do not fetch a catalog, upload, open a panel, quote or generate yet."
     },
     {
       "id": 158,
       "prompt": "Show me the published product ad templates in soldy marketing studio.",
-      "expected_output": "Directly load /marketing and follow the template browsing instructions. Do not upload or generate."
+      "expected_output": "Directly load /marketing-studio and follow the template browsing instructions. Do not upload or generate."
     },
     {
       "id": 159,

@@ -6,22 +6,23 @@ Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Con
 
 ## Workflow commands
 
-Routine generation, queries and task follow-ups use tools directly. A slash command or a request to use a named Studio loads the selected command directly. For example, send `/marketing Make a UGC try-on ad for the navy hoodie I just selected`. The assistant matches a published example. Ask to browse if you prefer to choose one yourself. Generation needs a quote and confirmation.
+Routine generation, queries and task follow-ups use tools directly. A slash command or a request to use a named Studio loads the selected command directly. For example, send `/marketing-studio Make a UGC try-on ad for the navy hoodie I just selected`. The assistant matches a published example. Ask to browse if you prefer to choose one yourself. Generation needs a quote and confirmation.
 
 | Command | Purpose |
 | --- | --- |
-| `/marketing` | Use a Marketing Studio template |
-| `/hooks` | Use the Hooks Studio workflow |
-| `/recast` | Remake an authorized reference clip in Recast Studio |
-| `/help` | Explain the commands without generating |
+| `/marketing-studio` | Use a Marketing Studio template |
+| `/hooks-studio` | Use the Hooks Studio workflow |
+| `/recast-studio` | Remake an authorized reference clip in Recast Studio |
 
-These are chat commands. The assistant keeps the user's brief in context and sends only the selected command token to the existing read-only tool, for example `load_skill({"command":"/marketing"})`. Soldy resolves the token from the tool arguments. It does not publish MCP prompts or require a client slash menu.
+These are chat commands. The assistant keeps the user's brief in context and sends only the selected command token to the existing read-only tool, for example `load_skill({"command":"/marketing-studio"})`. Soldy resolves the token from the tool arguments. It does not publish MCP prompts or require a client slash menu.
 
-`load_skill({"file":"references/marketing.md"})` reads the same guide as `/marketing`. Choose one selector at a time. Commands are case-insensitive and must match a whole token. Unknown commands and conflicting selectors return a tool error. The read-only directory has no `load_skill` tool.
+`load_skill({"file":"references/marketing.md"})` reads the same guide as `/marketing-studio`. Choose one selector at a time. Commands are case-insensitive and must match a whole token. Unknown commands and conflicting selectors return a tool error. The read-only directory has no `load_skill` tool.
+
+The short names `/marketing`, `/hooks` and `/recast` resolve only to published skills. They never fall back to a Studio. Refresh existing MCP connections when upgrading to the new Studio names.
 
 Admin operators manage public commands under **Template Library → MCP Skills**. Type instructions or upload UTF-8 `.txt`, `.md` or `.markdown` files up to 128 KiB. When `SKILL.md` starts with YAML front matter, its `name` supplies the command and its `description` supplies the matching text (up to 1,024 characters). The editor keeps the body below the header. Describe the intended outcome and when to use the skill. Save a draft before publishing.
 
-For a new specialized or multi-step creative goal without a chosen workflow, `load_skill({})` and `load_skill({"file":"SKILL.md"})` include the live published commands and descriptions. The host model selects a clear match by meaning, then loads just that command's instructions. The list also appears in `/help`. Explicit choices take precedence. A missing catalog leaves the bundled guide available. Studio selection and spending still require explicit user intent.
+For a new specialized or multi-step creative goal without a chosen workflow, `load_skill({})` and `load_skill({"file":"SKILL.md"})` include the live published commands and descriptions. The host model selects a clear match by meaning, then loads just that command's instructions. Explicit choices take precedence. A missing catalog leaves the bundled guide available. Studio selection and spending still require explicit user intent.
 
 Only published instructions are returned for the command. Saving another draft leaves that version live. Unpublishing removes it from new reads and keeps the draft. Do not put secrets in published guides. Existing clients must refresh the tool schema once when upgrading from the fixed command list. Subsequent publications require no reconnect.
 
@@ -212,7 +213,7 @@ Route that document and `/api/v1/mcp-oauth/*` to Go API. The user's browser
 opens the Soldy web consent page and returns to the registered client callback.
 Loopback URLs are for desktop clients on the same machine.
 
-Call `show_recast_showcases` to browse published Studio templates from the configured API, three per page. Selecting a template opens its editable draft in the same card with the published template ID, original video, example images and output settings. The picker plays visible video previews muted. Switch between Explore and Trending or scroll for more templates in the same card. Saving shares the draft with hosts that support context updates or widget state. Otherwise it stays in the current card. View more opens Recast Studio in the configured web environment.
+Call `show_recast_showcases` to browse published Studio templates from the configured API, up to 12 per page. The picker requests the next page when one screen of templates remains. Selecting a template opens its editable draft in the same card with the published template ID, original video, example images and output settings. The picker plays visible video previews muted. Switch between Explore and Trending or scroll for more templates in the same card. Saving shares the draft with hosts that support context updates or widget state. Otherwise it stays in the current card. View more opens Recast Studio in the configured web environment.
 
 
 

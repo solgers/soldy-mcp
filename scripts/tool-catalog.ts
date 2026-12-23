@@ -143,8 +143,7 @@ const purposes: Record<string, string> = {
   get_hook_presets:
     "List openings and their compatibility with the selected ad template",
   get_recast_templates: "Find published Recast showcases by exact name",
-  show_recast_showcases:
-    "Browse published Recast examples, three on the first page",
+  show_recast_showcases: "Browse published Recast examples, up to 12 per page",
   show_recast_studio: "Open Recast Studio with the selected original and edits",
   upload_recast_video:
     "Import an original from a chat attachment, a local file or an HTTPS video URL",

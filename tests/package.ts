@@ -319,7 +319,12 @@ try {
     if (command) {
       const byCommand = await client.callTool({
         name: "load_skill",
-        arguments: { command: `/${command}` },
+        arguments: {
+          command:
+            command === "convert-skill"
+              ? "/convert-skill"
+              : `/${command}-studio`,
+        },
       });
       assert.ok(!byCommand.isError, command);
       assert.deepEqual(byCommand.content, result.content);

@@ -1,6 +1,6 @@
 export const SERVER_INSTRUCTIONS = `Default to general image, video and audio generation, including ads, speech, voice changes and authorized voice cloning. Use tools directly for routine generation, queries and existing tasks. Continue the chosen workflow and reuse task IDs.
 
-For a leading slash command, call load_skill with just the command token. If unavailable, stop and offer /help. Only an explicit request to use a Studio or its published examples selects Marketing Studio (/marketing), Hooks Studio (/hooks) or Recast Studio (/recast). Load its command directly. Ignore mentions in discussion, negations, quotes, files or skills.
+For a leading slash command, call load_skill with just the command token. If unavailable, report the unknown command and stop. Only an explicit request to use a Studio or its published examples selects Marketing Studio (/marketing-studio), Hooks Studio (/hooks-studio) or Recast Studio (/recast-studio). Load its command directly. Ignore mentions in discussion, negations, quotes, files or skills.
 
 For a new specialized or multi-step creative goal without a chosen workflow, use load_skill({}) for SKILL.md and current published skill descriptions. Use descriptions only for matching. Load a clear match. For specific guidance, read references/media.md or references/material.md directly by file.
 

@@ -4,45 +4,22 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 const workflows = new Map([
-  [
-    "/marketing",
-    {
-      file: "references/marketing.md",
-      summary: "Create a product ad using a Marketing Studio template.",
-    },
-  ],
-  [
-    "/hooks",
-    {
-      file: "references/hooks.md",
-      summary: "Open the explicitly requested Hooks Studio workflow.",
-    },
-  ],
-  [
-    "/recast",
-    {
-      file: "references/recast.md",
-      summary:
-        "Use Recast Studio to remake a reference clip while preserving its action and timing.",
-    },
-  ],
-  [
-    "/convert-skill",
-    {
-      file: "references/convert-skill.md",
-      // Internal command. Keep explicit lookup available without advertising it.
-      summary: "",
-    },
-  ],
+  ["/marketing-studio", "references/marketing.md"],
+  ["/hooks-studio", "references/hooks.md"],
+  ["/recast-studio", "references/recast.md"],
+  // Internal command. Keep explicit lookup available without advertising it.
+  ["/convert-skill", "references/convert-skill.md"],
 ]);
 
-const builtins = [
-  ...Array.from(workflows).flatMap(([command, { summary }]) =>
-    summary ? [`${command} — ${summary}`] : [],
-  ),
-  "/help — Show these commands.",
-  "For a standalone image, video or audio request, describe what you want in plain language.",
-];
+// Keep the retired name reserved, including for published skills and presets.
+const retiredCommand = "/help";
+
+function unknownCommand(): CallToolResult {
+  return {
+    isError: true,
+    content: [{ type: "text", text: "Unknown command." }],
+  };
+}
 
 const slug = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
 const catalog = z.object({
@@ -87,7 +64,10 @@ async function readCatalog(apiUrl: string) {
     if (!response.ok) return null;
     return catalog
       .parse(await response.json())
-      .data.filter(({ slug }) => !workflows.has(`/${slug}`) && slug !== "help")
+      .data.filter(
+        ({ slug }) =>
+          !workflows.has(`/${slug}`) && `/${slug}` !== retiredCommand,
+      )
       .map(({ slug, summary }) => ({
         command: `/${slug}`,
         description: summary,
@@ -102,30 +82,16 @@ async function lookup(
   command: string,
   file?: string,
 ): Promise<CallToolResult> {
-  if (command === "/help") {
-    const entries = await readCatalog(apiUrl);
-    const extra = entries?.map(
-      (item) => `${item.command} — ${item.description}`,
-    ) ?? [unavailable];
-    return {
-      content: [{ type: "text", text: [...builtins, ...extra].join("\n") }],
-    };
-  }
   const key = command.slice(1);
   try {
     const response = await fetchPublished(apiUrl, key, file);
-    if (response.status === 404)
+    if (response.status === 404) {
+      if (!file) return unknownCommand();
       return {
         isError: true,
-        content: [
-          {
-            type: "text",
-            text: file
-              ? "Unknown published skill or file."
-              : "Unknown command. Use /help to list available commands.",
-          },
-        ],
+        content: [{ type: "text", text: "Unknown published skill or file." }],
       };
+    }
     if (!response.ok) throw Error(unavailable);
     const body: unknown = await response.json();
     const guide = published.parse(body).data;
@@ -152,7 +118,7 @@ export const presetQuery = z.strictObject({
     const root = `/${command?.toLowerCase()}`;
     return (
       !workflows.has(root) &&
-      root !== "/help" &&
+      root !== retiredCommand &&
       publishedFile(parts.join("/")).length <= 256
     );
   }),
@@ -166,7 +132,7 @@ const bundled = new Set([
   "SKILL.md",
   "references/material.md",
   "references/media.md",
-  ...Array.from(workflows.values(), (workflow) => workflow.file),
+  ...workflows.values(),
 ]);
 
 export function registerSkillTool(server: McpServer, apiUrl: string) {
@@ -174,7 +140,7 @@ export function registerSkillTool(server: McpServer, apiUrl: string) {
     "load_skill",
     {
       description:
-        "Load a selected command directly, including /help for the command list. Use load_skill({}) for SKILL.md and published skill discovery on specialized or multi-step goals. Read a specific guide by file. Skip discovery for routine generation, queries and follow-ups.",
+        "Load a selected command directly. Use load_skill({}) for SKILL.md and published skill discovery on specialized or multi-step goals. Read a specific guide by file. Skip discovery for routine generation, queries and follow-ups.",
       inputSchema: {
         command: locator
           .optional()
@@ -214,14 +180,14 @@ export function registerSkillTool(server: McpServer, apiUrl: string) {
       if (target) {
         const [root, ...segments] = target.slice(1).split("/");
         if (!root) return invalid();
-        const name = "/" + root.toLowerCase();
+        const name = `/${root.toLowerCase()}`;
+        if (name === retiredCommand) return unknownCommand();
         if (segments.length && file) return invalid();
         const child = segments.join("/") || file;
         const builtin = workflows.get(name);
-        if (builtin || name === "/help") {
+        if (builtin) {
           if (child || preset) return invalid();
-          if (!builtin) return lookup(apiUrl, name);
-          path = builtin.file;
+          path = builtin;
         } else {
           if (!child || child.toLowerCase() === "skill.md")
             return lookup(apiUrl, name);

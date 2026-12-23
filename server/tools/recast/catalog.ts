@@ -88,7 +88,8 @@ export async function listPublishedShowcases(
   const url = new URL("/api/v1/public/recast/templates", apiUrl);
   url.search = new URLSearchParams({
     page: String(page),
-    page_size: "3",
+    // Keep exact-name results compact. A gallery page fills 2-, 3- and 4-column grids.
+    page_size: name ? "3" : "12",
     source: "system",
     status: "ready",
     ...(catalogType && { catalog_type: catalogType }),
