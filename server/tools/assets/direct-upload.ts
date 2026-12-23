@@ -70,7 +70,7 @@ export function registerDirectUpload(
     {
       title: "Request a direct material upload",
       description:
-        "For a readable user file, request a 15-minute signed URL using its basename and exact byte size. PUT raw bytes with the returned headers and exact Content-Length, without Soldy credentials or multipart encoding. Keep the URL private. Then call upload_complete with upload_id. Only a completed upload has a media_id. JPG/PNG/WebP up to 8 MiB, MP4/MOV/WebM 400 MiB, MP3/WAV/OGG 100 MiB.",
+        "For a readable user file, request a 15-minute signed URL using its basename and exact byte size. PUT raw bytes with the returned headers and exact Content-Length, without Soldy credentials or multipart encoding. Keep the URL private. Then call upload_complete with upload_id. Only a completed upload has a media_id. JPG/PNG/WebP up to 8 MiB, MP4/MOV/WebM 500 MiB, MP3/WAV/OGG 100 MiB.",
       inputSchema: {
         file_name: z
           .string()
@@ -81,7 +81,7 @@ export function registerDirectUpload(
           .number()
           .int()
           .positive()
-          .max(400 * 1024 * 1024),
+          .max(500 * 1024 * 1024),
       },
       annotations: {
         readOnlyHint: false,

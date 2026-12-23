@@ -11,7 +11,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import ipaddr from "ipaddr.js";
 
-const limits = { image: 40, video: 400, audio: 100 };
+const limits = { image: 40, video: 500, audio: 100 };
 export type MediaKind = keyof typeof limits;
 
 export function publicMediaAddress(address: string) {

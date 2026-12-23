@@ -23,7 +23,7 @@ Apply the following rules in order. A visible attachment does not prove that the
 
 ## Direct upload
 
-- Call `upload_ticket(file_name, file_size)` with the basename and exact byte count. Supported formats are JPG, PNG and WebP (8 MiB), MP4, MOV and WebM (400 MiB), MP3, WAV and OGG (100 MiB).
+- Call `upload_ticket(file_name, file_size)` with the basename and exact byte count. Supported formats are JPG, PNG and WebP (8 MiB), MP4, MOV and WebM (500 MiB), MP3, WAV and OGG (100 MiB).
 - Within 15 minutes, PUT the original bytes once to `parts[0].url` with the returned headers and exact Content-Length. Keep the signed URL out of logs and chat. Never forward credentials, follow redirects or encode the body as multipart or Base64.
 - After a successful PUT, call `upload_complete(upload_id)` in the same workspace. If the response is lost, retry completion with the same ID within one hour. For an uncertain PUT, check completion before sending more bytes. Do not duplicate a pending upload. The ticket's `uploads[0].upload_id` is for confirmation only. Both `upload_complete` and `upload_material` return the saved `media_id`, `type`, `url` and a `reference` object. Use that object or the complete confirmed `results[0]` as `medias[].value` when quoting and generating. Never pass a bare ID or a signed PUT URL.
 
@@ -58,7 +58,7 @@ Use the tools exposed by the current connection. If a tool name is missing, refr
 
 ## Bind materials after upload
 
-`upload_material` accepts exactly one source. Select `media_type` as `image` (default), `video`, or `audio`. Images support JPG, PNG and WebP up to 8 MiB; the transfer limits are 400 MiB for video and 100 MiB for audio. The downstream Studio can impose additional format, duration, resolution or model restrictions.
+`upload_material` accepts exactly one source. Select `media_type` as `image` (default), `video`, or `audio`. Images support JPG, PNG and WebP up to 8 MiB; the transfer limits are 500 MiB for video and 100 MiB for audio. The downstream Studio can impose additional format, duration, resolution or model restrictions.
 
 An upload returns `material` with `id`, `url`, `name`, `media_type` and `status: uploaded`. This receipt means the file was stored and registered in the selected workspace. It does not create a reusable Product or Avatar, validate a Recast reference, create a generation task, or authorize generation. Reuse this receipt by default on subsequent edits.
 

@@ -25,7 +25,7 @@ export function registerMaterialUpload(
     {
       title: "Upload material",
       description:
-        "Upload one user-supplied image, video or audio into the authorized workspace. Follow references/material.md for source selection. Supply exactly one host file, HTTPS source_url or local_path (local stdio only). Limits: image 8 MiB (JPG, PNG, WebP), video 400 MiB, audio 100 MiB. Reuse the returned reference object as medias[].value for this workspace. A fresh upload creates a new copy. Honor explicit re-upload requests and check uncertain outcomes before retrying. Uploading does not create a Product, Avatar, Recast reference or generation task. For Audio Studio voice change or cloning use upload_audio. For Recast original videos, use upload_recast_video for reference validation.",
+        "Upload one user-supplied image, video or audio into the authorized workspace. Follow references/material.md for source selection. Supply exactly one host file, HTTPS source_url or local_path (local stdio only). Limits: image 8 MiB (JPG, PNG, WebP), video 500 MiB, audio 100 MiB. Reuse the returned reference object as medias[].value for this workspace. A fresh upload creates a new copy. Honor explicit re-upload requests and check uncertain outcomes before retrying. Uploading does not create a Product, Avatar, Recast reference or generation task. For Audio Studio voice change or cloning use upload_audio. For Recast original videos, use upload_recast_video for reference validation.",
       inputSchema: {
         media_type: z.enum(["image", "video", "audio"]).default("image"),
         file: hostFile.optional(),
@@ -54,7 +54,7 @@ export function registerMaterialUpload(
       const limit =
         media_type === "image"
           ? maxImageBytes
-          : (media_type === "video" ? 400 : 100) * 1024 * 1024;
+          : (media_type === "video" ? 500 : 100) * 1024 * 1024;
       const store = async (blob: Blob, name: string) => {
         if (!blob.size || blob.size > limit)
           throw new Error("File is empty or exceeds this upload source limit.");
