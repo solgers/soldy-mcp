@@ -1,16 +1,17 @@
 {
   "name": "@soldy_ai/cli",
-  "version": "0.1.0",
-  "description": "Create images and videos with Soldy, preview credits and check tasks from your terminal.",
+  "version": "0.9.0",
+  "description": "Soldy CLI for AI image and video generation. List models, estimate credits and track tasks and run a local MCP server.",
   "homepage": "https://soldy.ai/mcp",
   "keywords": [
-    "mcp",
-    "mcp-server",
-    "model-context-protocol",
-    "video-generation",
-    "image-generation",
-    "video-ads",
     "cli",
+    "image-generation",
+    "video-generation",
+    "video-ads",
+    "automation",
+    "seedance",
+    "nano-banana",
+    "mcp",
     "dsh-plugin",
     "deepseek-harness"
   ],
@@ -50,8 +51,7 @@
     "web/src",
     "README.md",
     "config-examples",
-    "skills/soldy",
-    "skills/soldy-recast-admin/SKILL.md"
+    "skills/soldy"
   ],
   "repository": {
     "type": "git",

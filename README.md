@@ -1,8 +1,32 @@
 # Soldy CLI and MCP
 
-Connect your AI assistant to [Soldy](https://soldy.ai/mcp) through the Model Context Protocol (MCP). Create product ads, openings and reference-based videos with general media tools and the user's applicable skill. Use Marketing, Hooks or Recast Studio only when explicitly requested. Use the [media generation guide](skills/soldy/references/media.md) for images, videos, speech, voice changes and authorized voice cloning.
+Use the [Soldy CLI](https://www.npmjs.com/package/@soldy_ai/cli) to create AI images and videos from a terminal or script. List models, check a credit estimate and track a generation by task ID. The CLI also includes a Model Context Protocol (MCP) server.
 
-[Connect to the remote MCP server](https://soldy.ai/mcp) or start a local stdio server with `npx -y @soldy_ai/cli mcp`.
+## Preview a quote
+
+With Node.js 20 or later, sign in and check which models are available for text prompts.
+
+```sh
+npx -y @soldy_ai/cli auth login
+npx -y @soldy_ai/cli models image
+npx -y @soldy_ai/cli models video
+npx -y @soldy_ai/cli image "A silver camera on blue velvet" --model nano-banana-3
+npx -y @soldy_ai/cli video "Slow push toward a matte black espresso machine" --model seedance-2.5
+```
+
+The last two commands only request quotes. Use an ID from your results if an example is unavailable. For multiple workspaces, run `npx -y @soldy_ai/cli auth status` and add `--workspace ID` to each quote. See [CLI commands](#soldy-cli) for confirmation and task lookup.
+
+| Task | Models to look for | Where to start |
+| --- | --- | --- |
+| Product photography from text | Nano Banana 3, GPT Image 2.5, Seedream 5.5 | `soldy models image` |
+| Text to video | Seedance 2.5, Seedance 2.5 Flash, MiniMax H3 | `soldy models video` |
+| Product photos or video references | Kling 4.5 Preview, Meta Muse Video 2, Seedance 2.5 | Ask your MCP client to check the files with `get_models` |
+
+## Connect an AI assistant
+
+Start the local server with `npx -y @soldy_ai/cli mcp` for Claude Code, Claude Desktop, Cursor, Codex or Gemini CLI. For ChatGPT or Claude on the web, [connect the hosted server](https://soldy.ai/mcp) where custom connectors are supported. See [installation](#installation) and [other client guides](https://github.com/solgers/soldy-mcp/blob/main/config-examples/clients.md) for configuration options.
+
+Try asking “Use my product photo to plan a 9:16 ad. Check compatible video models and show me a quote first.” The [media guide](https://github.com/solgers/soldy-mcp/blob/main/skills/soldy/references/media.md) covers images, videos, speech, voice changes and authorized voice cloning.
 
 ## Workflow commands
 
@@ -78,7 +102,7 @@ ask Hermes to create an image or video with Soldy.
 | --- | --- |
 | `server/{index,http,server}.ts` | stdio entry, HTTP entry and shared MCP composition root |
 | `server/auth/` | Local API-key login and token exchange with the Soldy OAuth API |
-| `src/recast-*.ts` | Existing Recast product and admin CLI entry points and their helpers |
+| `src/recast-*.ts` | Recast product CLI and HTTP client |
 | `server/transport/` | HTTP protocol, discovery, authenticated sessions and lifecycle |
 | `server/api/` | Soldy REST client, upload/path helpers and API errors |
 | `server/tools/marketing/` | Ad templates, Hooks, quotes and generation |
@@ -91,7 +115,7 @@ ask Hermes to create an image or video with Soldy.
 | `server/instructions.ts` | Server routing and execution boundaries |
 | `web/src/recast/` | Recast showcase browser, studio and previews |
 | `web/src/{shared,results,auth}/` | Shared Studio controls/material dialog, result view and login callback pages |
-| `skills/` | Studio workflows and Recast admin instructions |
+| `skills/` | Studio workflows |
 | `scripts/` | Build, resource compatibility and actual tool catalog export |
 | `tests/` | Standalone MCP smoke tests and package/resource verification |
 
@@ -266,7 +290,7 @@ gemini extensions install https://github.com/solgers/soldy-mcp
 
 For local testing from this package, run `gemini extensions install ./config-examples/gemini` instead. Check `/mcp` in Gemini CLI, authorize Soldy in your browser and ask to list workspaces without starting a generation.
 
-To publish, run `bun test tests/gemini-extension.test.ts`, then attach the following single archive to a GitHub release of `solgers/soldy-mcp`. Keep the `gemini-cli-extension` topic on the public repository. The archive root contains only the hosted manifest, so the separate admin skill stays out of the installation.
+To publish, run `bun test tests/gemini-extension.test.ts`, then attach the following single archive to a GitHub release of `solgers/soldy-mcp`. Keep the `gemini-cli-extension` topic on the public repository. The archive root contains only the hosted manifest.
 
 ```sh
 tar -czf soldy-gemini.tar.gz -C config-examples/gemini gemini-extension.json
@@ -563,40 +587,9 @@ only your own audio tasks. The read-only directory omits Audio Studio.
 
 ### Recast Studio
 
-Run `bun run build` in this directory. The package provides two independent
-stdio entry points. Configure only the credentials for the entry point in use.
+Use `soldy recast-mcp` with a user-scoped `SOLDY_API_KEY` to browse published templates, create a task with a workspace product or avatar and read its status, cost and result links. Reuse the same request key when retrying a submission. A new generation incurs the normal workspace charge.
 
-| Command                     | Connection                                                                                                 | Tools                                                                                                                                                 |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `soldy recast-mcp`          | `SOLDY_API_URL` and a user-scoped `SOLDY_API_KEY`. Set `SOLDY_WEB_URL` to the web origin for result links. | List and read published templates, create a task using a workspace product or avatar, read status, cost and result links.                             |
-| `soldy recast-internal-mcp` | `SOLDY_ADMIN_API_URL` and a personal `SOLDY_API_KEY` (legacy admin session tokens are also supported).     | Sync and inspect feeds, submit share links, read candidates, list available workspaces, start an evaluation, read its report and retry a failed slot. |
-
-For a local checkout, start `node dist/recast-product.js` or
-`node dist/recast-internal.js`. Set the product API origin to
-`http://127.0.0.1:8080`, the admin origin to `http://127.0.0.1:8081`, and the
-web origin to `http://localhost:3000`. Reuse the same request key when retrying
-the same submission. A new generation incurs the normal workspace charge.
-
-Administrators can open **Recast → Connect MCP**, choose their billing organization and generate a personal connection configuration. Paste it into the MCP client. It installs the internal binary and supplies the admin API origin and `SOLDY_API_KEY`. Regenerating or revoking invalidates the previous key everywhere it was used. The environment gate controls internal tool access. A personal key must belong to an active Soldy user with a matching active admin account and current organization membership. Generation uses the selected organization's credits.
-
-In **Agent Install**, choose Codex or Claude Code and run the displayed connector command in a terminal. The npm package includes the Recast Admin workflow skill. The connector registers the server and installs the bundled skill in the chosen client's skills directory. Reopen the client to load both. **Manual Config** registers the MCP server only.
-
-For a reviewed Higgsfield batch, supply the target workspace, total credit ceiling and a stable request UUID when starting the scan. The backend starts an evaluation (optional `evaluation.task_count`, 1–5, default 1) for candidates approved during that run, including while the client is closed. Use the run ID to resume, check imports and read evaluation reports. Publishing requires an authorized publisher and an explicitly selected result. A scan without an evaluation budget remains scan-only. For manual evaluations, pass the same optional `task_count` to `quote_evaluation` and `start_evaluation`. In a Feishu bot mention, add a space followed by `task_count=2` after the video link to request two tests per link.
-
-To make one edited variant, call `get_report` for the finished batch. Pass its
-candidate ID and the selected successful task ID to `get_evaluation_edit_draft`.
-The draft includes the original recipe, the image limit and the credit estimate
-for one video. Browse approved replacements with `list_test_asset_categories`
-and `list_test_assets`.
-
-Call `start_edited_evaluation` with the complete ordered image list. For example,
-`[{ "original_index": 1 }, { "catalog_id": 42, "replaces_original_index": 0 }]`
-keeps the second original image first and replaces the first original image
-with asset 42. Original indexes are zero-based. Omit `prompt` to update existing
-numbered references from the new order. Supply an adjusted prompt if you remove
-a referenced image or want to mention a newly added image. Use an approved
-`max_credits` and a stable UUID v4. The tool returns a new evaluation ID to follow
-with `get_report`. Both finished videos remain available under the candidate.
+For local development, run `bun run build` and start `node dist/recast-product.js` with `SOLDY_API_URL=http://127.0.0.1:8080` and `SOLDY_WEB_URL=http://localhost:3000`.
 
 ## License
 

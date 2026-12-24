@@ -1,6 +1,6 @@
 # Soldy for DeepSeek Harness
 
-Connect DeepSeek Harness (DSH) to Soldy to browse ad templates and create product images and videos. This community bundle uses the built-in DSH MCP client. It starts `soldy mcp` from `@soldy_ai/cli@0.1.0` over stdio using `npx`. Keep Node.js and `npx` on the host's PATH. The first launch needs access to npm. You do not need to install Soldy globally.
+Connect DeepSeek Harness (DSH) to Soldy to browse ad templates and create product images and videos. This community bundle uses the built-in DSH MCP client. It starts `soldy mcp` from `@soldy_ai/cli@0.9.0` over stdio using `npx`. Keep Node.js and `npx` on the host's PATH. The first launch needs access to npm. You do not need to install Soldy globally.
 
 ## Install from npm
 
