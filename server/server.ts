@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type ClientAuthOptions, SoldyAPIClient } from "./api/client.js";
 import { DIRECTORY_INSTRUCTIONS, SERVER_INSTRUCTIONS } from "./instructions.js";
@@ -35,7 +36,7 @@ export function createServer(
   const server = new McpServer(
     {
       name: authOptions.readOnly ? "Soldy (read-only)" : "Soldy AI",
-      version: "0.8.0",
+      version: createRequire(import.meta.url)("../package.json").version,
       icons: [
         {
           src: `${DEFAULT_WEB_URL}/images/soldy-logo-min.png`,

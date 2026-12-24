@@ -1,6 +1,7 @@
-name: Publish @soldy_ai/cli
+name: Publish Soldy CLI and MCP
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [main]
   push:
@@ -19,24 +20,23 @@ jobs:
     outputs:
       should_publish: ${{ steps.check.outputs.should_publish }}
       version: ${{ steps.check.outputs.version }}
-      tag: ${{ steps.check.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Check if version needs publishing
         id: check
         run: |
+          set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=cli-v$VERSION" >> "$GITHUB_OUTPUT"
-
-          if npm view @soldy_ai/cli@$VERSION version 2>/dev/null; then
-            echo "should_publish=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Version $VERSION is already published. Skipping."
-          else
-            echo "should_publish=true" >> "$GITHUB_OUTPUT"
-            echo "New version detected: $VERSION"
-          fi
+          publish=false
+          for pkg in cli mcp; do
+            curl -fsS --retry 3 "https://registry.npmjs.org/@soldy_ai%2f$pkg" -o "$RUNNER_TEMP/$pkg.json"
+            if ! jq -e --arg v "$VERSION" '.versions[$v] != null' "$RUNNER_TEMP/$pkg.json" >/dev/null; then
+              publish=true
+            fi
+          done
+          echo "should_publish=$publish" >> "$GITHUB_OUTPUT"
 
   verify:
     needs: check-version
@@ -71,24 +71,25 @@ jobs:
       - name: Run CLI and Recast regression tests
         run: node --test tests/cli.test.mjs tests/recast.test.mjs
 
-      - name: Pack release candidate
-        run: npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Pack both release candidates
+        run: |
+          bun pm pack --destination "$RUNNER_TEMP"
+          node scripts/pack-mcp.mjs "$RUNNER_TEMP"
 
-      - name: Install agent CLIs for startup checks
-        run: npm install --global @openai/codex@0.100.0 @anthropic-ai/claude-code@2.1.121
-
-      - name: Verify customer and admin startup from the tarball
-        run: node tests/packed-startup.mjs "$RUNNER_TEMP"/soldy_ai-cli-*.tgz
+      - name: Verify public startup and private file exclusions
+        run: node tests/packed-startup.mjs "$RUNNER_TEMP"/soldy_ai-cli-*.tgz "$RUNNER_TEMP"/soldy_ai-mcp-*.tgz
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: verified-package
-          path: ${{ runner.temp }}/soldy_ai-cli-*.tgz
+          path: ${{ runner.temp }}/soldy_ai-*.tgz
 
   publish:
     needs: [check-version, verify]
-    if: github.event_name == 'push' && needs.check-version.outputs.should_publish == 'true'
+    if: >-
+      github.repository == 'solgers/soldy-mcp' && github.ref == 'refs/heads/main' &&
+      github.event_name != 'pull_request' && needs.check-version.outputs.should_publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -104,14 +105,56 @@ jobs:
           name: verified-package
           path: ${{ runner.temp }}
 
-      - name: Publish to npm
-        run: npm publish "$RUNNER_TEMP"/soldy_ai-cli-*.tgz --provenance --access public
+      - name: Publish the CLI before its MCP entry package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          set -euo pipefail
+          for pkg in cli mcp; do
+            url="https://registry.npmjs.org/@soldy_ai%2f$pkg"
+            curl -fsS --retry 3 "$url" -o "$RUNNER_TEMP/versions.json"
+            if ! jq -e --arg v "$VERSION" '.versions[$v] != null' "$RUNNER_TEMP/versions.json" >/dev/null; then
+              npm publish "$RUNNER_TEMP/soldy_ai-$pkg-$VERSION.tgz" --provenance --access public
+            fi
+            curl -fsS --retry 6 --retry-all-errors "$url/$VERSION" | jq -e --arg v "$VERSION" '.version == $v and (.deprecated | not)'
+          done
 
-      - name: Create git tag
+      - name: Create release tags
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -a "${{ needs.check-version.outputs.tag }}" -m "Release @soldy_ai/cli ${{ needs.check-version.outputs.version }}"
-          git push origin "${{ needs.check-version.outputs.tag }}"
+          for pkg in cli mcp; do
+            tag="$pkg-v$VERSION"
+            if ! git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              git tag -a "$tag" -m "Release @soldy_ai/$pkg $VERSION"
+              git push origin "$tag"
+            fi
+          done
+
+  restore-mcp:
+    needs: [check-version, publish]
+    if: >-
+      !cancelled() && github.repository == 'solgers/soldy-mcp' &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.check-version.outputs.version == '0.9.0' &&
+      (needs.publish.result == 'success' || needs.check-version.outputs.should_publish == 'false')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          registry-url: "https://registry.npmjs.org"
+      - name: Remove only the prior CLI migration notice
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          notice='Use @soldy_ai/cli instead. For local MCP, run npx -y @soldy_ai/cli mcp.'
+          curl -fsS --retry 3 'https://registry.npmjs.org/@soldy_ai%2fmcp' -o versions.json
+          jq -r --arg notice "$notice" '.versions[] | select(.deprecated == $notice) | .version' versions.json |
+            while read -r version; do
+              npm deprecate "@soldy_ai/mcp@$version" ""
+            done

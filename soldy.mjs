@@ -176,11 +176,11 @@ async function run([command, ...args]) {
     return createRequire(import.meta.url)("./package.json").version;
   if (command === "recast-connect" && args.length === 2) {
     process.argv.splice(2, 1);
-    await import("./dist/recast-connect.js");
+    await import("./dist/recast-legacy-setup.js");
     return;
   }
   if (command === "recast-internal-mcp" && !args.length) {
-    await import("./dist/recast-internal.js");
+    await import("./dist/recast-legacy-stdio.js");
     return;
   }
   if (command === "recast-mcp" && !args.length) {

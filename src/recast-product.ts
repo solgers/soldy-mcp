@@ -5,7 +5,7 @@ import { z } from "zod";
 import { api, output, recordID, requestKey } from "./recast-http.js";
 
 const server = new McpServer({ name: "soldy-recast", version: "1.0.0" });
-const call = api("public");
+const call = api();
 const published = z
   .object({
     source: z.literal("system"),
