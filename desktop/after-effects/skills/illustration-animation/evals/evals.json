@@ -1,0 +1,25 @@
+{
+  "skill_name": "illustration-animation",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/illustration-animation In my editable AE project, make the six layered animals wave in turn.",
+      "expected_output": "Check pivots and panel bounds. Animate distinct parts and verify contacts."
+    },
+    {
+      "id": 2,
+      "prompt": "Draw six static animals.",
+      "expected_output": "Skip AE animation."
+    },
+    {
+      "id": 3,
+      "prompt": "/illustration-animation Animate six illustrated panels in a looping MP4. Keep the grid fixed.",
+      "expected_output": "Clip each cell independently. Check the seam and deliver a video."
+    },
+    {
+      "id": 4,
+      "prompt": "/illustration-animation I need an editable AEP and an MP4, but no AE host is connected.",
+      "expected_output": "Identify the missing desktop connection. No generation, automatic installation or unsupported promise of an editable project."
+    }
+  ]
+}

@@ -2,6 +2,11 @@ name: Publish Soldy CLI and MCP
 
 on:
   workflow_dispatch:
+    inputs:
+      after_effects_version:
+        description: Exact stable AE version to publish alone (leave empty for CLI and MCP)
+        required: false
+        type: string
   pull_request:
     branches: [main]
   push:
@@ -16,6 +21,7 @@ concurrency:
 
 jobs:
   check-version:
+    if: inputs.after_effects_version == ''
     runs-on: ubuntu-latest
     outputs:
       should_publish: ${{ steps.check.outputs.should_publish }}
@@ -158,3 +164,82 @@ jobs:
             while read -r version; do
               npm deprecate "@soldy_ai/mcp@$version" ""
             done
+
+  verify-ae:
+    if: github.event_name == 'pull_request' || inputs.after_effects_version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - name: Verify source and install the exact AE release tarball
+        id: pack
+        working-directory: desktop/after-effects/runtime
+        env:
+          REQUESTED: ${{ inputs.after_effects_version }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ -z "$REQUESTED" || "$REQUESTED" == "$version" ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          bun install --frozen-lockfile --ignore-scripts
+          node check.mjs
+          node pack.mjs "$RUNNER_TEMP" --release
+          archive="$RUNNER_TEMP/soldy_ai-after-effects-mcp-$version.tgz"
+          tar -xOzf "$archive" package/package.json | jq -e --arg v "$version" '
+            .name == "@soldy_ai/after-effects-mcp" and .version == $v and
+            (.private | not) and .publishConfig.access == "public"'
+          check="$PWD/check.mjs"
+          cd "$(mktemp -d)"
+          echo '{"private":true}' > package.json
+          bun add --offline --ignore-scripts "$archive"
+          bun run soldy-after-effects doctor
+          node "$check" --installed "$PWD/node_modules/@soldy_ai/after-effects-mcp"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: verified-ae
+          path: ${{ runner.temp }}/soldy_ai-after-effects-mcp-${{ steps.pack.outputs.version }}.tgz
+          if-no-files-found: error
+
+  publish-ae:
+    needs: verify-ae
+    if: >-
+      github.repository == 'solgers/soldy-mcp' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.after_effects_version != '' &&
+      needs.verify-ae.outputs.version == inputs.after_effects_version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-ae
+          path: ${{ runner.temp }}
+      - name: Publish the verified AE connector and check latest
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.verify-ae.outputs.version }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/soldy_ai-after-effects-mcp-$VERSION.tgz"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+          npm publish "$archive" --ignore-scripts --provenance --access public --tag latest
+          curl -fsS --retry 6 --retry-all-errors 'https://registry.npmjs.org/@soldy_ai%2fafter-effects-mcp/latest' |
+            jq -e --arg v "$VERSION" --arg hash "$integrity" '.version == $v and .dist.integrity == $hash'

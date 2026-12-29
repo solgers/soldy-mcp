@@ -1,0 +1,25 @@
+{
+  "skill_name": "localization-motion",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/localization-motion In my editable AE project, create Japanese and German variants of this title comp.",
+      "expected_output": "Isolate nested sources by locale and verify text bounds and glyphs."
+    },
+    {
+      "id": 2,
+      "prompt": "Translate a product description to Japanese.",
+      "expected_output": "Return translation only."
+    },
+    {
+      "id": 3,
+      "prompt": "/localization-motion Export the clean clip with the supplied English title cues in German and Spanish.",
+      "expected_output": "Return two localized clips with identical cue boundaries and preserved sound."
+    },
+    {
+      "id": 4,
+      "prompt": "/localization-motion I need an editable AEP and an MP4, but no AE host is connected.",
+      "expected_output": "Identify the missing desktop connection. No generation, automatic installation or unsupported promise of an editable project."
+    }
+  ]
+}
