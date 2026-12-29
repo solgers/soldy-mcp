@@ -1,0 +1,25 @@
+{
+  "skill_name": "shot-composer",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/shot-composer In my editable AE project, place this sign behind the walking actor.",
+      "expected_output": "Check the camera and foreground matte before occlusion and motion review."
+    },
+    {
+      "id": 2,
+      "prompt": "Write a VFX shot list.",
+      "expected_output": "No local composite requested."
+    },
+    {
+      "id": 3,
+      "prompt": "/shot-composer Composite this masked bottle over my background and deliver mask and MP4.",
+      "expected_output": "Inspect matte edges in motion and deliver both files."
+    },
+    {
+      "id": 4,
+      "prompt": "/shot-composer I need an editable AEP and an MP4, but no AE host is connected.",
+      "expected_output": "Identify the missing desktop connection. No generation, automatic installation or unsupported promise of an editable project."
+    }
+  ]
+}
