@@ -300,6 +300,7 @@ jobs:
           archive="$RUNNER_TEMP/soldy_ai-blender-mcp-$version.tgz"
           tar -xOzf "$archive" package/package.json | jq -e --arg v "$version" '
             .name == "@soldy_ai/blender-mcp" and .version == $v and
+            .repository.url == "git+https://github.com/solgers/soldy-mcp.git" and
             (.private | not) and .publishConfig.access == "public"'
           check="$PWD/check-package.mjs"
           cd "$(mktemp -d)"
