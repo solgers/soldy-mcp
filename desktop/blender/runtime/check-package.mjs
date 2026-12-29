@@ -2,9 +2,25 @@ import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 
+const { checkedURL, packModel } = await import(
+  pathToFileURL(resolve(process.argv[2], "polyhaven.mjs")).href
+);
+for (const url of [
+  "http://dl.polyhaven.org/file/ph-assets/test",
+  "https://dl.polyhaven.org.example.org/file/ph-assets/test",
+  "https://dl.polyhaven.org/file/ph-assets/../private",
+])
+  assert.throws(() => checkedURL(url));
+assert.throws(() =>
+  packModel(
+    { asset: { version: "2.0" }, buffers: [{ uri: "bad" }], bufferViews: [] },
+    new Map(),
+  ),
+);
 const root = mkdtempSync(join(tmpdir(), "soldy-blender-qa-"));
 const entry = resolve(process.argv[2], "server.mjs");
 const passed = new Set();
@@ -43,6 +59,7 @@ await test([], async (call, tools) => {
     !tools.includes("blender_execute") && !tools.includes("blender_batch"),
   );
   await assert.rejects(call("delete_object", { name: "Cube", revision: 0 }));
+  assert(!tools.includes("blender_download_asset"));
   await assert.rejects(call("session", { action: "launch" }));
   assert((await call("health")).factory.background);
   const names = await call("list_skills");
@@ -63,6 +80,11 @@ await test(["--edit"], async (call, tools) => {
     revision = result.revision;
     return result;
   };
+  assert(tools.includes("blender_download_asset"));
+  await assert.rejects(call("download_asset", { id: "../escape" }));
+  await assert.rejects(
+    call("download_asset", { id: "valid", url: "https://example.org" }),
+  );
   const steps = [
     {
       op: "add_primitive",

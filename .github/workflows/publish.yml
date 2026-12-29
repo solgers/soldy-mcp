@@ -354,5 +354,11 @@ jobs:
           archive="$RUNNER_TEMP/soldy_ai-blender-mcp-$VERSION.tgz"
           integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
           npm publish "$archive" --ignore-scripts --provenance --access public --tag next
-          curl -fsS --retry 6 --retry-all-errors 'https://registry.npmjs.org/@soldy_ai%2fblender-mcp/next' |
-            jq -e --arg v "$VERSION" --arg hash "$integrity" '.version == $v and .dist.integrity == $hash'
+          for attempt in {1..24}; do
+            if curl -fsS --max-time 10 'https://registry.npmjs.org/@soldy_ai%2fblender-mcp' |
+              jq -e --arg v "$VERSION" --arg hash "$integrity" '.["dist-tags"].next == $v and .versions[$v].dist.integrity == $hash'; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

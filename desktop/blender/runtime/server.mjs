@@ -15,6 +15,12 @@ import { model, modelTool } from "./model.mjs";
 import { assetPath, assets, operate, operations } from "./operations.mjs";
 import manifest from "./package.json" with { type: "json" };
 import {
+  download,
+  downloadSchema,
+  search,
+  searchSchema,
+} from "./polyhaven.mjs";
+import {
   configureProject,
   project,
   projectTools,
@@ -80,10 +86,18 @@ add(
 );
 add(
   "blender_search_assets",
-  "Find trusted local assets by filename in the configured assets folder.",
-  z.strictObject({ query: z.string().max(128).default("") }),
-  ({ query }) => assets(config.assets, query),
+  "Search --assets locally by default. Explicit source polyhaven fetches the public catalog and matches English terms locally. Credit Poly Haven in results. Type and limit apply online.",
+  searchSchema,
+  (args) =>
+    args.source === "local" ? assets(config.assets, args.query) : search(args),
 );
+if (config.edit)
+  add(
+    "blender_download_asset",
+    "Download a Poly Haven ID into --assets. Credit Poly Haven. Pass returned args plus current revision (and mesh name for textures) to the indicated tool.",
+    downloadSchema,
+    (args) => download(config.assets, args),
+  );
 add(
   "blender_open_project",
   "Select a trusted .blend by filename inside --assets. Existing copies are retained.",

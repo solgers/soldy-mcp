@@ -7,7 +7,7 @@ description: Stage a miniature environment and camera move in Blender. Use only 
 
 ## Collect the brief
 
-Call `desktop_status` first. If Blender is unavailable, report the missing dependency or project before requesting any edit. For /scene-builder, use any supplied context first. Ask in one message for the missing source project, relevant references and the setting, main action, reference images and desired visual style. Never edit the active window or replace requested assets with a demo. Requires a static camera and existing geometry. Remote asset search, character posing and image reconstruction are unavailable.
+Call `desktop_status` first. If Blender is unavailable, report the missing dependency or project before requesting any edit. For /scene-builder, use any supplied context first. Ask in one message for the missing source project, relevant references and the setting, main action, reference images and desired visual style. Never edit the active window or replace requested assets with a demo. Requires a static camera and existing geometry. Automatic character posing and image reconstruction are unavailable.
 
 ## Inspect and plan
 
@@ -21,4 +21,4 @@ Review both views and the midpoint for occlusion, framing and readability of the
 
 ## Starting without a source
 
-If the user requests an original scene, confirm edit mode, call blender_new_project with the current revision and build geometry, materials, lighting and a static camera with blender_batch. Use blender_search_assets for authorized local assets. Inspect the new revision before the workflow. Use blender_render_animation for custom keyframes. Never substitute an unrelated example.
+If the user requests an original scene, confirm edit mode, call blender_new_project with the current revision and build geometry, materials, lighting and a static camera with blender_batch. Use blender_search_assets locally by default. When online assets are requested, set source to polyhaven and search by English keywords. Show Poly Haven and the returned source link. Download selected IDs with blender_download_asset into the configured --assets directory. Pass returned args and current revision to blender_import_model, blender_apply_maps (include mesh name) or blender_set_environment. Recheck revision after each edit. Inspect the new revision before the workflow. Use blender_render_animation for custom keyframes. Never substitute an unrelated example.
