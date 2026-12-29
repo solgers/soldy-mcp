@@ -153,6 +153,13 @@ const defs = {
         .max(100),
     },
   ],
+  set_environment: [
+    "Set and pack an EXR environment map from --assets.",
+    {
+      file: asset.regex(/\.exr$/i),
+      strength: z.number().min(0).max(100).default(1),
+    },
+  ],
   import_model: [
     "Import a trusted GLB, OBJ or STL from --assets.",
     { file: asset.regex(/\.(glb|obj|stl)$/i), offset: vec.optional() },
@@ -285,7 +292,7 @@ export async function operate(t, input, options) {
     throw Error("Requires FFmpeg and 1-240 frames");
   const request = { ...structuredClone(input), op: t.op };
   for (const step of request.steps ?? [request]) {
-    if (step.op === "import_model")
+    if (step.op === "import_model" || step.op === "set_environment")
       step.file = assetPath(options.assets, step.file);
     if (step.op === "apply_maps")
       for (const field of ["base_color", "normal", "metallic", "roughness"]) {

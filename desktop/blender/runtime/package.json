@@ -1,6 +1,6 @@
 {
   "name": "@soldy_ai/blender-mcp",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "description": "Local Blender MCP with editable copies, preview tools and offline Soldy workflows.",
   "homepage": "https://soldy.ai/mcp",
   "repository": {
@@ -26,6 +26,7 @@
     "session.mjs",
     "project.mjs",
     "model.mjs",
+    "polyhaven.mjs",
     "operations.mjs",
     "operations.py",
     "project.py",

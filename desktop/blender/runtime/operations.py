@@ -205,6 +205,19 @@ def edit(a):
     name = a.get("name")
     if op == "room":
         return room(a)
+    if op == "set_environment":
+        world = bpy.data.worlds.new("Environment")
+        world.use_nodes = True
+        nodes = world.node_tree.nodes
+        texture = nodes.new("ShaderNodeTexEnvironment")
+        texture.location = (-540, 300)
+        texture.image = bpy.data.images.load(a["file"])
+        texture.image.pack()
+        background = next(n for n in nodes if n.type == "BACKGROUND")
+        background.inputs["Strength"].default_value = a["strength"]
+        world.node_tree.links.new(texture.outputs["Color"], background.inputs["Color"])
+        scene.world = world
+        return world.name
     if op == "import_model":
         before = set(scene.objects)
         path = a["file"]
