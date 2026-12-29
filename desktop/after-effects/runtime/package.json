@@ -1,6 +1,6 @@
 {
   "name": "@soldy_ai/after-effects-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Local After Effects MCP connector with seven offline Soldy motion design workflows.",
   "homepage": "https://soldy.ai/mcp",
   "repository": {

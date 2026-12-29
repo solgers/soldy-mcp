@@ -20,6 +20,24 @@
       "id": 4,
       "prompt": "/illustration-animation I need an editable AEP and an MP4, but no AE host is connected.",
       "expected_output": "Identify the missing desktop connection. No generation, automatic installation or unsupported promise of an editable project."
+    },
+    {
+      "id": 5,
+      "prompt": "/illustration-animation Use the open AE project. Keep the original intact.",
+      "expected_output": "Verify the project and read ae-clean-rig once. Choose relevant references and operations from the live catalog.",
+      "expectations": [
+        "Verify the project and read ae-clean-rig once. Choose relevant references and operations from the live catalog."
+      ],
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "/illustration-animation",
+      "expected_output": "Ask for the brief and any essential assets. Do not start editing or switch to another renderer.",
+      "expectations": [
+        "Ask for the brief and any essential assets. Do not start editing or switch to another renderer."
+      ],
+      "files": []
     }
   ]
 }

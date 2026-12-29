@@ -40,9 +40,47 @@ async function checkGuide(call) {
       seen.add(key);
     }
   }
+  assert.equal(index.guides.length, 11);
+  for (const { name, references } of index.guides) {
+    for (const reference of [undefined, ...references]) {
+      const key = `${name}/${reference ?? "SKILL.md"}`;
+      const result = await call("ae_get_skill", { name, reference });
+      assert(!result.isError, key);
+      assert.equal(result.content[0].text, expected[key], key);
+      seen.add(key);
+    }
+  }
+  const rig = index.guides.find((g) => g.name === "ae-clean-rig");
+  assert.equal(rig.references.length, 42);
+  const main = expected["ae-clean-rig/SKILL.md"];
+  for (const ref of rig.references) assert(main.includes(ref), ref);
+  for (const { name } of index.guides)
+    if (
+      name !== "ae-clean-rig" &&
+      name !== "ae-cleanup" &&
+      name !== "ae-matte-painting"
+    )
+      assert(main.includes(name), name);
+  for (const { command } of index.skills) {
+    const body = expected[`${command.slice(1)}/SKILL.md`];
+    const guide =
+      command === "/shot-cleanup"
+        ? "ae-cleanup"
+        : command === "/shot-composer"
+          ? "ae-matte-painting"
+          : "ae-clean-rig";
+    assert(body.includes(JSON.stringify({ name: guide })), command);
+  }
   assert.deepEqual(seen, new Set(Object.keys(expected)));
   for (const args of [
     { command: "/unknown" },
+    { name: "ae-clean-rig", reference: "../package.json" },
+    { name: "ae-clean-rig", reference: "overview.md" },
+    { name: "ae-cleanup", reference: "references/13-localization.md" },
+    { name: "ae-clean-rig", file: "references/render.md" },
+    { command: "/use-after-effects", name: "ae-clean-rig" },
+    { reference: "references/01-construction.md" },
+    { name: "ae-unknown" },
     { command: "/use-after-effects", file: "../package.json" },
     { command: "/shot-cleanup", file: "references/connector.md" },
     { file: "references/render.md" },

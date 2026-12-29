@@ -35,6 +35,15 @@
       "id": 7,
       "prompt": "/use-after-effects I only have the standalone adapter. Show me how to check the current project.",
       "expected_output": "Use the bundled connection guide through ae_get_skill, check the local contract and inspect the live project. No hosted catalog or edits."
+    },
+    {
+      "id": 8,
+      "prompt": "/use-after-effects Build an editable animated title with this project.",
+      "expected_output": "Use the AE connector and ae-clean-rig. Do not take the generic render path.",
+      "expectations": [
+        "Use the AE connector and ae-clean-rig. Do not take the generic render path."
+      ],
+      "files": []
     }
   ]
 }

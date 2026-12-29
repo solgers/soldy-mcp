@@ -1,0 +1,23 @@
+{
+  "skill_name": "ae-mcp-realities",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "A verified Soldy After Effects session needs guidance. Verify AE capability and recover from interrupted calls.",
+      "expected_output": "Apply the relevant guidance to the current task and preserve its requested scope.",
+      "expectations": [
+        "Apply the relevant guidance to the current task and preserve its requested scope."
+      ],
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Show me the guide without making changes.",
+      "expected_output": "Read the guidance only. Do not open, edit or export a project.",
+      "expectations": [
+        "Read the guidance only. Do not open, edit or export a project."
+      ],
+      "files": []
+    }
+  ]
+}
