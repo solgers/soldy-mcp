@@ -1,0 +1,40 @@
+{
+  "name": "@soldy_ai/blender-mcp",
+  "version": "0.1.0-beta.1",
+  "description": "Local Blender MCP with editable copies, preview tools and offline Soldy workflows.",
+  "homepage": "https://soldy.ai/mcp",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "soldy-blender": "./cli.mjs",
+    "soldy-blender-mcp": "./server.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "server.mjs",
+    "binary.mjs",
+    "skills.mjs",
+    "session.mjs",
+    "project.mjs",
+    "model.mjs",
+    "operations.mjs",
+    "operations.py",
+    "project.py",
+    "example.py",
+    "soldy_live.py",
+    "offline.json",
+    "bun.lock"
+  ],
+  "bundledDependencies": [
+    "@modelcontextprotocol/sdk",
+    "zod"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.3.6"
+  }
+}
