@@ -12,7 +12,13 @@ import { z } from "zod/v4";
 import { blender, ffmpeg } from "./binary.mjs";
 import { options } from "./cli.mjs";
 import { model, modelTool } from "./model.mjs";
-import { assetPath, assets, operate, operations } from "./operations.mjs";
+import {
+  assetPath,
+  assets,
+  liveStep,
+  operate,
+  operations,
+} from "./operations.mjs";
 import manifest from "./package.json" with { type: "json" };
 import {
   download,
@@ -27,7 +33,7 @@ import {
   selection,
   selectProject,
 } from "./project.mjs";
-import { session, sessionTool, view } from "./session.mjs";
+import { live, session, sessionTool, view } from "./session.mjs";
 import { names, offlineGuide } from "./skills.mjs";
 
 const config = options(process.argv.slice(2));
@@ -111,6 +117,26 @@ add(
   () => ({ path: join(import.meta.dirname, "soldy_live.py") }),
 );
 if (config.edit) {
+  const shared = z.string().regex(/^soldy-live-[a-z0-9_-]{8}$/);
+  add(
+    "blender_live_inspect",
+    "Inspect an explicitly edit-enabled Blender window. Returns up to 200 objects or one named object plus the live revision.",
+    z.strictObject({
+      session: shared,
+      name: z.string().min(1).max(128).optional(),
+    }),
+    (args) => live({ ...args, action: "inspect" }),
+  );
+  add(
+    "blender_live_edit",
+    "Apply one undoable change directly in the authorized visible window. Supply the exact session and live revision. Does not save. Inspect after errors.",
+    z.strictObject({
+      session: shared,
+      revision: z.string().regex(/^[0-9a-f]{32}$/),
+      step: liveStep,
+    }),
+    (args) => live({ ...args, action: "edit" }),
+  );
   add(
     "blender_viewport",
     "Orient a shared 3D viewport.",
@@ -231,7 +257,7 @@ const server = new Server(
   {
     capabilities: { tools: {} },
     instructions:
-      "Use blender_get_skill for offline guides. Inspect the selected revision before writing. Work on new copies, never overwrite the user's source. Poll asynchronous work before another change. Never execute unreviewed code.",
+      "Use blender_get_skill for offline guides. Inspect the selected revision before writing. Use copies by default. Only use blender_live_edit for explicit in-window requests after blender_live_inspect. Never overwrite source files. Poll asynchronous work before another change. Never execute unreviewed code.",
   },
 );
 server.setRequestHandler(ListToolsRequestSchema, async () => ({

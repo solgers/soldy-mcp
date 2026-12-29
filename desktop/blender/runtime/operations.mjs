@@ -237,6 +237,23 @@ const ops = Object.entries(defs).map(([op, [description, fields]]) => ({
   fields,
   write: !queries.has(op) && !derived.has(op),
 }));
+export const liveStep = z.discriminatedUnion(
+  "op",
+  ops
+    .filter((t) =>
+      [
+        "add_primitive",
+        "add_light",
+        "add_camera",
+        "set_active_camera",
+        "set_frame",
+        "set_transform",
+        "set_material",
+        "insert_keyframe",
+      ].includes(t.op),
+    )
+    .map((t) => strict({ op: z.literal(t.op), ...t.fields })),
+);
 const variants = ops
   .filter(
     (t) =>
