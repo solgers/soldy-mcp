@@ -201,7 +201,17 @@ jobs:
             (.private | not) and .publishConfig.access == "public"'
           check="$PWD/check.mjs"
           cd "$(mktemp -d)"
-          echo '{"private":true}' > package.json
+          # Exercise the bundled runtime without consulting a package manager.
+          tar -xzf "$archive"
+          node "$check" --installed "$PWD/package"
+          # Bun resolves dependency manifests even for bundled dependencies.
+          # Test a fresh install, then repeat offline using those manifests.
+          export BUN_INSTALL_CACHE_DIR="$PWD/cache"
+          mkdir fresh offline
+          echo '{"private":true}' > fresh/package.json
+          cp fresh/package.json offline/
+          (cd fresh && bun add --ignore-scripts "$archive" && bun run soldy-after-effects doctor)
+          cd offline
           bun add --offline --ignore-scripts "$archive"
           bun run soldy-after-effects doctor
           node "$check" --installed "$PWD/node_modules/@soldy_ai/after-effects-mcp"

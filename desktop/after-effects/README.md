@@ -8,7 +8,8 @@ It does not provide offline inference, Adobe licensing or hosted media generatio
 
 ## Install from npm
 
-Use Node.js 24+ and Bun on the AE computer. Install in a dedicated,
+Use Node.js 24+ and Bun on the AE computer. The first install needs registry
+access for the package and dependency metadata. Install in a dedicated,
 versioned directory and keep it in place while registered. From that directory run
 
 ```sh
