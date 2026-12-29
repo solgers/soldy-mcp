@@ -1,7 +1,7 @@
 # Soldy After Effects MCP
 
 The `@soldy_ai/after-effects-mcp` package provides seven Soldy
-workflows and two shared guides through `ae_get_skill`. It includes a pinned
+workflows, two connection and delivery references, and eleven internal guides through `ae_get_skill`. It includes a pinned
 [Kumo runtime](https://github.com/kumoproductions/mcp-aftereffects) and its
 dependencies. The local skill lookup needs no network, account or running AE.
 It does not provide offline inference, Adobe licensing or hosted media generation.
@@ -13,7 +13,7 @@ access for the package and dependency metadata. Install in a dedicated,
 versioned directory and keep it in place while registered. From that directory run
 
 ```sh
-bun add --exact --ignore-scripts @soldy_ai/after-effects-mcp@0.2.0
+bun add --exact --ignore-scripts @soldy_ai/after-effects-mcp@0.2.1
 bun run soldy-after-effects doctor
 bun run soldy-after-effects config
 ```
@@ -42,6 +42,27 @@ per session. Refresh the client after configuration changes.
 4. Call `ae_project_info` to verify live access. Inspect mode excludes edits and
    file exports. Edit mode still requires trusted clients. Verify the target and
    any queued jobs before writing or rendering.
+
+## Shared authoring guidance
+
+The offline index keeps the seven existing `skills` entries and adds a separate
+`guides` list. Keep using `command` and optional `file` for the existing entries.
+Use `name` and optional `reference` for the new guides. For example,
+
+```jsonl
+{"command":"/localization-motion"}
+{"name":"ae-clean-rig"}
+{"name":"ae-clean-rig","reference":"references/14-localization-typography.md"}
+```
+
+Illustration, localization, product walkthroughs and whiteboard work share
+the authoring guide. Its 42 topic pages and eight companion guides are
+selective reading. Use the complete listed reference path including subfolders.
+Shot composition and cleanup have independent guides. Setup and inspection
+alone never require editing. These are Soldy instructions. The adapter retains
+the same operations and permission model. A guide does not add new AE APIs.
+For example, manual Puppet pins and portable project collection can still
+require desktop work.
 
 ## Build and test from source
 

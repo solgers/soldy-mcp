@@ -17,8 +17,4 @@ Load `load_skill({"command":"/use-after-effects","file":"references/render.md"})
 
 ## Desktop project
 
-1. Load `load_skill({"command":"/use-after-effects"})` once or read the local use-after-effects skill. Follow its connection, edit and delivery checks. Resume here with the same brief and assets.
-2. Identify the exact object, frame range and protected foreground. Find an unobstructed donor region or supplied clean plate. If the background is never visible, request a replacement or approval for reconstruction. A mask alone leaves a hole.
-3. Keep the source unchanged. Put the patch above it and use `layer.set_timing` to restrict the repair. Match perspective, lighting and grain. Animate `mask.set_path` at changes of direction and soften the seam with `mask.set_props`.
-4. Protect moving foreground details with a separate holdout matte. Use verified tracking data for complex movement. Stop if a clean patch, tracking or occlusion coverage is missing. Do not assume automatic inpainting or tracking.
-5. Inspect before, during and after the repair, including the greatest motion and occlusion. Check for duplicated textures, swimming edges, flicker and changes outside the requested range.
+Use `load_skill({"command":"/use-after-effects"})` to verify the local session. Read `ae_get_skill({"name":"ae-cleanup"})` for this shot. Keep the brief, plate and requested deliverables. Choose a method supported by the live catalog. Report missing tools or source material before editing.

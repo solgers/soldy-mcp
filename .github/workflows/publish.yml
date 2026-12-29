@@ -233,7 +233,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.after_effects_version != '' &&
       needs.verify-ae.outputs.version == inputs.after_effects_version && inputs.blender_version == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -255,8 +255,18 @@ jobs:
           archive="$RUNNER_TEMP/soldy_ai-after-effects-mcp-$VERSION.tgz"
           integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
           npm publish "$archive" --ignore-scripts --provenance --access public --tag latest
-          curl -fsS --retry 6 --retry-all-errors 'https://registry.npmjs.org/@soldy_ai%2fafter-effects-mcp/latest' |
-            jq -e --arg v "$VERSION" --arg hash "$integrity" '.version == $v and .dist.integrity == $hash'
+          # The registry may acknowledge the upload before latest is updated.
+          # Poll metadata only. Never retry a successful upload.
+          for attempt in {1..45}; do
+            if curl -fsS --max-time 6 'https://registry.npmjs.org/@soldy_ai%2fafter-effects-mcp/latest' |
+              jq -e --arg v "$VERSION" --arg hash "$integrity" '.version == $v and .dist.integrity == $hash' >/dev/null; then
+              echo "Verified AE $VERSION and tarball integrity."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Upload accepted but latest is unverified. Inspect npm before retrying."
+          exit 1
 
   verify-blender:
     if: github.event_name == 'pull_request' || inputs.blender_version != ''

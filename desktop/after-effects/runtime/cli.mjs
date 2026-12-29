@@ -38,6 +38,8 @@ async function doctor() {
         contract: catalog.contract,
         kumo: catalog.upstreamVersion,
         skills: guide.index.length,
+        sharedSkills: guide.guides.length,
+        sharedReferences: guide.guides.flatMap((g) => g.references).length,
         references: guide.index.flatMap((s) => s.files).length,
         liveProject: "not checked",
       }),

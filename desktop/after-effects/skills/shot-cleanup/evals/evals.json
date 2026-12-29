@@ -20,6 +20,15 @@
       "id": 4,
       "prompt": "/shot-cleanup I need an editable AEP and an MP4, but no AE host is connected.",
       "expected_output": "Identify the missing desktop connection. No generation, automatic installation or unsupported promise of an editable project."
+    },
+    {
+      "id": 5,
+      "prompt": "/shot-cleanup Work on my editable AE shot.",
+      "expected_output": "Use ae-cleanup after verification. Preserve the input plate.",
+      "expectations": [
+        "Use ae-cleanup after verification. Preserve the input plate."
+      ],
+      "files": []
     }
   ]
 }

@@ -17,8 +17,4 @@ Load `load_skill({"command":"/use-after-effects","file":"references/render.md"})
 
 ## Desktop project
 
-1. Load `load_skill({"command":"/use-after-effects"})` once or read the local use-after-effects skill. Follow its connection, edit and delivery checks. Resume here with the same brief and assets.
-2. Identify the plate, foreground occluders, inserted elements, frame range, frame rate, perspective and light direction. If no plate is supplied, obtain footage or an agreed synthetic background first.
-3. Align timing and alpha interpretation. Establish scale and perspective at a reference frame. Use separate layers for the insert, occlusion matte and shadows. For a moving camera, validate supplied tracking data or key a simple move manually. Stop for a camera solve or precise matte if the motion cannot be reproduced.
-4. Use `mask.add`, `mask.set_path` or `layer.set_track_matte` as appropriate. Match contrast, focus, grain, motion blur and contact shadows. Preserve the untouched plate.
-5. Compare the plate and composite at entry, largest displacement, strongest overlap and exit. Check slipping, halos and light direction across adjacent frames. Report missing tracking or matte coverage.
+Use `load_skill({"command":"/use-after-effects"})` to verify the local session. Read `ae_get_skill({"name":"ae-matte-painting"})` for this shot. Keep the brief, plate and requested deliverables. Choose a method supported by the live catalog. Report missing tools or source material before editing.

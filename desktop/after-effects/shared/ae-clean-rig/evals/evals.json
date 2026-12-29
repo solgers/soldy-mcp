@@ -1,0 +1,41 @@
+{
+  "skill_name": "ae-clean-rig",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "A verified Soldy After Effects session needs guidance. Plan and verify editable motion work in After Effects.",
+      "expected_output": "Apply the relevant guidance to the current task and preserve its requested scope.",
+      "expectations": [
+        "Apply the relevant guidance to the current task and preserve its requested scope."
+      ],
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "Show me the guide without making changes.",
+      "expected_output": "Read the guidance only. Do not open, edit or export a project.",
+      "expectations": [
+        "Read the guidance only. Do not open, edit or export a project."
+      ],
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Localize a nested comp. Keep the English original.",
+      "expected_output": "Isolate changed sources and compare original text, layout and timing.",
+      "expectations": [
+        "Isolate changed sources and compare original text, layout and timing."
+      ],
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Deliver an AEP from this flattened clip. The only available AE tool is the offline guide.",
+      "expected_output": "Report the missing live project connection. Do not claim AE access.",
+      "expectations": [
+        "Report the missing live project connection. Do not claim AE access."
+      ],
+      "files": []
+    }
+  ]
+}

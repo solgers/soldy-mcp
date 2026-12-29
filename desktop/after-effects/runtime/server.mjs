@@ -21,7 +21,7 @@ const server = new Server(
   {
     capabilities: { tools: {} },
     instructions:
-      "For explicit AE workflows, read the matching local ae_get_skill command and its shared references before editing. Verify the live project separately.",
+      "For explicit AE workflows, use ae_get_skill with command for the entry and name for its shared guide. Choose relevant references on demand. Verify the live project and permissions before editing.",
   },
 );
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
