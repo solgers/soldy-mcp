@@ -3,6 +3,10 @@ name: Publish Soldy CLI and MCP
 on:
   workflow_dispatch:
     inputs:
+      blender_version:
+        description: Exact Blender beta version to publish alone under next
+        required: false
+        type: string
       after_effects_version:
         description: Exact stable AE version to publish alone (leave empty for CLI and MCP)
         required: false
@@ -21,7 +25,7 @@ concurrency:
 
 jobs:
   check-version:
-    if: inputs.after_effects_version == ''
+    if: inputs.after_effects_version == '' && inputs.blender_version == ''
     runs-on: ubuntu-latest
     outputs:
       should_publish: ${{ steps.check.outputs.should_publish }}
@@ -227,7 +231,7 @@ jobs:
     if: >-
       github.repository == 'solgers/soldy-mcp' && github.ref == 'refs/heads/main' &&
       github.event_name == 'workflow_dispatch' && inputs.after_effects_version != '' &&
-      needs.verify-ae.outputs.version == inputs.after_effects_version
+      needs.verify-ae.outputs.version == inputs.after_effects_version && inputs.blender_version == ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -252,4 +256,102 @@ jobs:
           integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
           npm publish "$archive" --ignore-scripts --provenance --access public --tag latest
           curl -fsS --retry 6 --retry-all-errors 'https://registry.npmjs.org/@soldy_ai%2fafter-effects-mcp/latest' |
+            jq -e --arg v "$VERSION" --arg hash "$integrity" '.version == $v and .dist.integrity == $hash'
+
+  verify-blender:
+    if: github.event_name == 'pull_request' || inputs.blender_version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.2"
+      - name: Install FFmpeg and pinned Blender
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg libxkbcommon0 libxi6 libxrender1 libsm6 libgl1
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz -o blender.tar.xz
+          echo "975c58fcb244273838534bba771e64ad87739216b0f9b39a888531a49a72d845  blender.tar.xz" | sha256sum -c -
+          tar xf blender.tar.xz
+          echo "$RUNNER_TEMP/blender-4.5.3-linux-x64" >> "$GITHUB_PATH"
+      - name: Verify source and install the exact Blender release tarball
+        id: pack
+        working-directory: desktop/blender/runtime
+        env:
+          REQUESTED: ${{ inputs.blender_version }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ -z "$REQUESTED" || "$REQUESTED" == "$version" ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          bun install --frozen-lockfile --ignore-scripts
+          node pack.mjs "$RUNNER_TEMP" --release
+          archive="$RUNNER_TEMP/soldy_ai-blender-mcp-$version.tgz"
+          tar -xOzf "$archive" package/package.json | jq -e --arg v "$version" '
+            .name == "@soldy_ai/blender-mcp" and .version == $v and
+            (.private | not) and .publishConfig.access == "public"'
+          check="$PWD/check-package.mjs"
+          cd "$(mktemp -d)"
+          # Exercise the bundled runtime without consulting a package manager.
+          tar -xzf "$archive"
+          node "$check" "$PWD/package"
+          # Bun resolves dependency manifests even for bundled dependencies.
+          # Test a fresh install, then repeat offline using those manifests.
+          export BUN_INSTALL_CACHE_DIR="$PWD/cache"
+          mkdir fresh offline
+          echo '{"private":true}' > fresh/package.json
+          cp fresh/package.json offline/
+          (cd fresh && bun add --ignore-scripts "$archive" && bun run soldy-blender doctor)
+          cd offline
+          bun add --offline --ignore-scripts "$archive"
+          bun run soldy-blender doctor
+          node "$check" "$PWD/node_modules/@soldy_ai/blender-mcp"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: verified-blender
+          path: ${{ runner.temp }}/soldy_ai-blender-mcp-${{ steps.pack.outputs.version }}.tgz
+          if-no-files-found: error
+
+  publish-blender:
+    needs: verify-blender
+    if: >-
+      github.repository == 'solgers/soldy-mcp' && github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' && inputs.blender_version != '' &&
+      needs.verify-blender.outputs.version == inputs.blender_version && inputs.after_effects_version == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-blender
+          path: ${{ runner.temp }}
+      - name: Publish the verified Blender connector and check next
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.verify-blender.outputs.version }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/soldy_ai-blender-mcp-$VERSION.tgz"
+          integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
+          npm publish "$archive" --ignore-scripts --provenance --access public --tag next
+          curl -fsS --retry 6 --retry-all-errors 'https://registry.npmjs.org/@soldy_ai%2fblender-mcp/next' |
             jq -e --arg v "$VERSION" --arg hash "$integrity" '.version == $v and .dist.integrity == $hash'
