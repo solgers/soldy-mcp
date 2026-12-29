@@ -278,7 +278,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg libxkbcommon0 libxi6 libxrender1 libsm6 libgl1
+          sudo apt-get install -y ffmpeg xvfb xauth libgl1-mesa-dri libxkbcommon0 libxi6 libxrender1 libsm6 libgl1
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 https://download.blender.org/release/Blender4.5/blender-4.5.3-linux-x64.tar.xz -o blender.tar.xz
           echo "975c58fcb244273838534bba771e64ad87739216b0f9b39a888531a49a72d845  blender.tar.xz" | sha256sum -c -
@@ -302,11 +302,13 @@ jobs:
             .name == "@soldy_ai/blender-mcp" and .version == $v and
             .repository.url == "git+https://github.com/solgers/soldy-mcp.git" and
             (.private | not) and .publishConfig.access == "public"'
+          live="$PWD/check-live.mjs"
           check="$PWD/check-package.mjs"
           cd "$(mktemp -d)"
           # Exercise the bundled runtime without consulting a package manager.
           tar -xzf "$archive"
           node "$check" "$PWD/package"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a node "$live" "$PWD/package"
           # Bun resolves dependency manifests even for bundled dependencies.
           # Test a fresh install, then repeat offline using those manifests.
           export BUN_INSTALL_CACHE_DIR="$PWD/cache"
@@ -332,7 +334,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && inputs.blender_version != '' &&
       needs.verify-blender.outputs.version == inputs.blender_version && inputs.after_effects_version == ''
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     permissions:
       contents: read
       id-token: write
@@ -354,7 +356,7 @@ jobs:
           archive="$RUNNER_TEMP/soldy_ai-blender-mcp-$VERSION.tgz"
           integrity="sha512-$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)"
           npm publish "$archive" --ignore-scripts --provenance --access public --tag next
-          for attempt in {1..24}; do
+          for attempt in {1..90}; do
             if curl -fsS --max-time 10 'https://registry.npmjs.org/@soldy_ai%2fblender-mcp' |
               jq -e --arg v "$VERSION" --arg hash "$integrity" '.["dist-tags"].next == $v and .versions[$v].dist.integrity == $hash'; then
               exit 0

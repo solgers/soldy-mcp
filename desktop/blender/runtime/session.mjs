@@ -15,6 +15,7 @@ import { z } from "zod/v4";
 import { blender } from "./binary.mjs";
 import { selectProject } from "./project.mjs";
 
+const sharedRoot = process.platform === "win32" ? tmpdir() : "/tmp";
 const schema = z.strictObject({
   action: z.enum(["check", "list", "launch", "snapshot", "background"]),
   session: z
@@ -30,10 +31,10 @@ export const sessionTool = {
 };
 function list() {
   const sessions = [];
-  for (const id of readdirSync(tmpdir())) {
+  for (const id of readdirSync(sharedRoot)) {
     if (!/^soldy-live-[a-z0-9_-]{8}$/.test(id)) continue;
     try {
-      const path = join(tmpdir(), id);
+      const path = join(sharedRoot, id);
       const st = lstatSync(path);
       if (!st.isDirectory() || st.uid !== process.getuid() || st.mode & 0o077)
         continue;
@@ -92,7 +93,7 @@ export async function session(input) {
   }
   if (!id || !list().some((s) => s.session === id))
     throw Error("Select a current shared session");
-  const path = join(tmpdir(), id);
+  const path = join(sharedRoot, id);
   const result = join(path, "result");
   if (existsSync(result)) unlinkSync(result);
   writeFileSync(join(path, "snapshot"), "", { flag: "wx" });
@@ -113,7 +114,7 @@ export async function session(input) {
 export async function view(id, axis) {
   if (!list().some((s) => s.session === id))
     throw Error("Select a shared viewport");
-  const base = join(tmpdir(), id, `view-${randomUUID()}`);
+  const base = join(sharedRoot, id, `view-${randomUUID()}`);
   writeFileSync(`${base}.tmp`, JSON.stringify(axis), { flag: "wx" });
   renameSync(`${base}.tmp`, `${base}.json`);
   for (let i = 0; i < 40; i++) {
@@ -124,4 +125,30 @@ export async function view(id, axis) {
   }
   if (existsSync(`${base}.json`)) unlinkSync(`${base}.json`);
   throw Error("Viewport timed out");
+}
+
+export async function live(request) {
+  const id = request.session;
+  if (!list().some((s) => s.session === id && s.live_edit === true))
+    throw Error("Choose a window with Start live editing enabled");
+  const base = join(sharedRoot, id, `live-${randomUUID()}`);
+  const file = `${base}.json`;
+  const reply = `${base}.reply`;
+  writeFileSync(`${base}.tmp`, JSON.stringify(request), {
+    flag: "wx",
+    mode: 0o600,
+  });
+  renameSync(`${base}.tmp`, file);
+  for (let i = 0; i < 100; i++) {
+    await new Promise((done) => setTimeout(done, 100));
+    if (!existsSync(reply)) continue;
+    const data = JSON.parse(readFileSync(reply, "utf8"));
+    unlinkSync(reply);
+    if (data.error) throw Error(data.error);
+    return { session: id, ...data };
+  }
+  try {
+    unlinkSync(file);
+  } catch {}
+  throw Error("Window unavailable or busy. Inspect before retrying.");
 }

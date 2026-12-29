@@ -59,6 +59,7 @@ await test([], async (call, tools) => {
     !tools.includes("blender_execute") && !tools.includes("blender_batch"),
   );
   await assert.rejects(call("delete_object", { name: "Cube", revision: 0 }));
+  assert(!tools.includes("blender_live_edit"));
   assert(!tools.includes("blender_download_asset"));
   await assert.rejects(call("session", { action: "launch" }));
   assert((await call("health")).factory.background);
@@ -80,6 +81,7 @@ await test(["--edit"], async (call, tools) => {
     revision = result.revision;
     return result;
   };
+  assert(tools.includes("blender_live_edit"));
   assert(tools.includes("blender_download_asset"));
   await assert.rejects(call("download_asset", { id: "../escape" }));
   await assert.rejects(
