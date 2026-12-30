@@ -1,55 +1,57 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { connectAE, contract } from "./adapter.mjs";
-import manifest from "./package.json" with { type: "json" };
-import { readSource } from "./skills.mjs";
 
-const guide = await readFile(
-  new URL(
-    "../skills/use-after-effects/references/connector.md",
-    import.meta.url,
-  ),
-  "utf8",
-);
-const operations = new Set(
-  [...guide.matchAll(/`([a-z_]+\.[a-z_]+)`/g)].map((m) => m[1]),
-);
-assert(guide.includes(contract));
-assert(operations.has("comp.create"));
+import manifest from "./package.json" with { type: "json" };
+
+const operations = new Set([
+  "comp.create",
+  "comp.duplicate",
+  "effect.add",
+  "font.check_glyphs",
+  "keyframe.set_batch",
+  "keyframe.set_easing",
+  "layer.bounds",
+  "layer.create_footage",
+  "layer.create_null",
+  "layer.create_shape",
+  "layer.create_text",
+  "layer.duplicate",
+  "layer.replace_source",
+  "layer.set_anchor",
+  "layer.set_parent",
+  "layer.set_timing",
+  "layer.set_track_matte",
+  "mask.add",
+  "mask.set_path",
+  "mask.set_props",
+  "project.import_file",
+  "property.list",
+  "render.add_to_queue",
+  "render.list_templates",
+  "render.set_output",
+  "render.start",
+  "render.status",
+  "shape.add_fill",
+  "shape.add_group",
+  "shape.add_path",
+  "shape.add_rect",
+  "shape.add_stroke",
+  "shape.add_trim_paths",
+  "text.measure",
+  "text.set_content",
+  "text.set_style",
+  "transform.set",
+]);
 const installed = process.argv[2] === "--installed";
 const entry = installed
   ? join(process.argv[3], "server.mjs")
   : fileURLToPath(new URL("./server.mjs", import.meta.url));
-async function checkGuide(call) {
-  const expected = await readSource();
-  const index = JSON.parse((await call("ae_get_skill")).content[0].text);
-  assert.equal(index.version, manifest.version);
-  assert.equal(index.skills.length, 7);
-  const seen = new Set();
-  for (const { command, files } of index.skills) {
-    for (const file of [undefined, ...files]) {
-      const key = `${command.slice(1)}/${file ?? "SKILL.md"}`;
-      const result = await call("ae_get_skill", { command, file });
-      assert(!result.isError);
-      assert.equal(result.content[0].text, expected[key], key);
-      seen.add(key);
-    }
-  }
-  assert.deepEqual(seen, new Set(Object.keys(expected)));
-  for (const args of [
-    { command: "/unknown" },
-    { command: "/use-after-effects", file: "../package.json" },
-    { command: "/shot-cleanup", file: "references/connector.md" },
-    { file: "references/render.md" },
-    { path: "/tmp" },
-  ])
-    assert((await call("ae_get_skill", args)).isError);
-}
 const fields = {
   ae_catalog: ["category"],
   ae_project_info: ["instance"],
@@ -91,12 +93,17 @@ async function probe(flag, env = {}, desktop = false) {
     const { tools } = await client.listTools();
     const call = (name, params = {}) =>
       client.callTool({ name, arguments: params });
-    if (!desktop) await checkGuide(call);
+    assert(!tools.some((tool) => tool.name.includes("skill")));
+    if (!desktop) {
+      assert((await call("ae_get_skill")).isError);
+      assert.equal(identity.version, manifest.version);
+    }
     if (desktop) {
       const state = JSON.parse((await call("desktop_status")).content[0].text);
       assert(state.blender);
       if (state.blender.installed && state.ffmpeg)
-        assert(tools.some((tool) => tool.name === "blender_model"));
+        assert(tools.some((tool) => tool.name === "blender_inspect_project"));
+      assert(!tools.some((tool) => tool.name === "blender_model"));
       if (env.SOLDY_AE_RUNTIME === dir || !env.SOLDY_AE_RUNTIME) {
         assert.equal(state.afterEffects.connected, false);
         assert(!tools.some((t) => t.name.startsWith("ae_")));
@@ -110,6 +117,8 @@ async function probe(flag, env = {}, desktop = false) {
     assert.equal(data.upstreamVersion, "0.3.3");
     const writable = flag && env.AE_MCP_READONLY !== "1";
     assert.equal(data.mode, writable ? "edit" : "inspect");
+    const expected = new Set(operations);
+    if (writable && !desktop) expected.add("batch.run");
     const available = new Set(data.categories.flatMap((c) => c.operations));
     const toolNames = tools
       .filter((t) => t.name.startsWith("ae_"))
@@ -136,10 +145,10 @@ async function probe(flag, env = {}, desktop = false) {
         category.operations,
       );
       assert(
-        detail.every((o) => operations.has(o.name) && (writable || o.readOnly)),
+        detail.every((o) => expected.has(o.name) && (writable || o.readOnly)),
       );
     }
-    if (writable) assert.deepEqual(available, operations);
+    if (writable) assert.deepEqual(available, expected);
     else assert(!available.has("comp.create"));
     // Rejected before dispatch. No active project or Adobe installation needed.
     for (const params of [
@@ -151,7 +160,7 @@ async function probe(flag, env = {}, desktop = false) {
       assert.match(result.content[0].text, /contract/i);
     }
     for (const operation of [
-      "batch.run",
+      ...(writable && !desktop ? [] : ["batch.run"]),
       "eval.run",
       "command.execute",
       ...(writable ? [] : ["comp.create"]),

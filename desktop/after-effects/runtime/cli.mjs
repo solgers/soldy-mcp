@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { connectAE } from "./adapter.mjs";
 import manifest from "./package.json" with { type: "json" };
-import { offlineGuide } from "./skills.mjs";
 
 const name = "soldy-after-effects";
 const entry = fileURLToPath(new URL("./server.mjs", import.meta.url));
@@ -26,7 +25,6 @@ function codex(argv) {
   }
 }
 async function doctor() {
-  const guide = await offlineGuide();
   const ae = await connectAE(runtime, process.execPath);
   try {
     const catalog = (await ae.call("ae_catalog")).structuredContent;
@@ -37,8 +35,6 @@ async function doctor() {
         version: manifest.version,
         contract: catalog.contract,
         kumo: catalog.upstreamVersion,
-        skills: guide.index.length,
-        references: guide.index.flatMap((s) => s.files).length,
         liveProject: "not checked",
       }),
     );

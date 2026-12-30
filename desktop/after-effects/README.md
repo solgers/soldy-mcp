@@ -1,10 +1,19 @@
 # Soldy After Effects MCP
 
-The `@soldy_ai/after-effects-mcp` package provides seven Soldy
-workflows and two shared guides through `ae_get_skill`. It includes a pinned
-[Kumo runtime](https://github.com/kumoproductions/mcp-aftereffects) and its
-dependencies. The local skill lookup needs no network, account or running AE.
-It does not provide offline inference, Adobe licensing or hosted media generation.
+The standalone connector exposes project inspection, permitted edits and rendering.
+It bundles the [Kumo runtime](https://github.com/kumoproductions/mcp-aftereffects) at 0.3.3 under its MIT license. It contains no Soldy workflows or local
+guide lookup. Creative directions are managed separately in the Soldy
+catalog.
+The host loads them through the remote Soldy MCP when available. If a
+requested workflow is unavailable, report it. The local tools remain usable.
+
+## Migrating from 0.2.0
+
+Version 0.3.0 removes the offline `ae_get_skill` tool. Clients can request
+published workflows through Soldy's separate `load_skill` tool. The local
+server does not publish or install these workflows. Refresh the local
+connection to discover the new tool list. The adapter contract remains
+`soldy-ae/1`. The optional scene builder requires `soldy-motion/1`.
 
 ## Install from npm
 
@@ -13,7 +22,7 @@ access for the package and dependency metadata. Install in a dedicated,
 versioned directory and keep it in place while registered. From that directory run
 
 ```sh
-bun add --exact --ignore-scripts @soldy_ai/after-effects-mcp@0.2.0
+bun add --exact --ignore-scripts @soldy_ai/after-effects-mcp@0.3.0
 bun run soldy-after-effects doctor
 bun run soldy-after-effects config
 ```
@@ -28,70 +37,31 @@ the operator can append `--edit` to `config` or an initial `install-codex`.
 `AE_MCP_READONLY=1` overrides the edit flag. Keep only one active AE connection
 per session. Refresh the client after configuration changes.
 
-## Verify
+The doctor command checks the package without starting After Effects.
+For live checks use a clean, saved trial project. Verify `ae_catalog` and
+`ae_project_info` before editing. The optional macOS scene builder also
+requires the absolute workspace directory and expected project path
+after `--edit`, a local AE 2027 installation and FFmpeg.
 
-1. `doctor` checks the local package and adapter contract without opening AE.
-2. Call `ae_get_skill` with no arguments for the index, then with
-   `{"command":"/use-after-effects"}`. For its shared project guide pass
-   `{"command":"/use-after-effects","file":"references/connector.md"}`.
-   Use the returned local references, even if a hosted catalog is also available.
-3. Confirm `ae_catalog` reports `soldy-ae/1`. For live use, open a disposable
-   project in licensed After Effects on macOS or Windows. Review macOS Automation
-   and AE scripting permissions locally. The connector uses a local file mailbox.
-   The AE setting for file writes also grants scripts network access.
-4. Call `ae_project_info` to verify live access. Inspect mode excludes edits and
-   file exports. Edit mode still requires trusted clients. Verify the target and
-   any queued jobs before writing or rendering.
+## Local checks
 
-## Build and test from source
-
-Run `node runtime/pack.mjs /absolute/output/directory` from the source tree.
-The build runs a frozen Bun installation in a temporary directory, embeds
-only the approved Markdown documents, checks the catalog, and packs the
-dependencies. Append `--release` to prepare a public registry tarball.
-The source manifest stays private. Building excludes evaluation cases and does not publish. The hosted
-guides still use `load_skill`. The package translates their references to
-`ae_get_skill` when building the offline snapshot. Rebuild to ship guide edits.
-
-To test, copy the source directory outside the monorepo. In that copy run
+Use Node 24 and Bun. From the runtime directory run
 
 ```sh
-cd runtime
 bun install --frozen-lockfile --ignore-scripts
+node cli.mjs doctor
 node check.mjs
-node check.mjs --installed /absolute/path/to/node_modules/@soldy_ai/after-effects-mcp
+export WORK="$(mktemp -d)"
+node pack.mjs "$WORK"
+tar xzf "$WORK/"*.tgz -C "$WORK"
+node check.mjs --installed "$WORK/package"
 ```
 
-These checks use temporary clients and do not edit a project. They compare
-the returned guides with the source, test denied calls and verify the operation
-catalog. Never enable arbitrary eval or use the upstream version probe on a
-user project. That probe can change the dirty flag.
-
-## Upgrade and rollback
-
-Update the dependency pin, adapter and lockfile together in a new versioned
-directory. Check all seven guides and the desktop trial below. For a breaking
-change, bump the contract in the adapter and guide together. Keep the prior
-directory and matching guide available for rollback. Restart the stdio client
-after switching versions. Do not point a published skill at a new contract
-until its adapter is available.
-
-## Desktop trial
-
-1. Confirm that the local index lists the seven commands below.
-2. Connect the standalone adapter in inspect mode. Review macOS Automation and
-   AE scripting permissions locally. Open a disposable project.
-3. Ask `/use-after-effects` to inspect the active comp. Check its identity, dimensions and frame rate. Only the operator may enable writes for a separate approved edit session. Keep evaluation disabled. Reconnect and recheck the target before editing.
-4. Test each row with approved inputs. Compare rendered frames with the brief and review the full clip in motion. Reopen the new project to confirm editability and verify that the original remains unchanged. Never publish a card based solely on a catalog check.
-
-| Command | Input for the first trial | Verify |
-| --- | --- | --- |
-| /use-after-effects | Two-layer title | Editable keys, legible hold, safe save |
-| /illustration-animation | Layered figure | Stable pivots and contacts |
-| /localization-motion | Editable title and translations | Independent variants, font coverage, matching timing |
-| /saas-animation | Screens before and after an action | Cursor registration and exact UI states |
-| /whiteboard-animation | Simple diagram paths | Reveal order and legibility |
-| /shot-composer | Locked camera, foreground matte and insert | Occlusion, lighting and stable edges |
-| /shot-cleanup | Stationary shot with clean donor frames | No flicker or changes outside the repair |
-
-Moving plates may need external tracking, rotoscoping or background reconstruction. A flat reference may need vector reconstruction or layered artwork. Web-only clients require a separate local bridge. This trial does not provide a cloud AE runner.
+The checks exercise fresh stdio sessions and do not edit an AE project.
+Use a persistent install path when registering with a client. Run
+`node cli.mjs config` inside the installed package to print the inspection
+configuration or `node cli.mjs config --edit` to opt into editing.
+`AE_MCP_READONLY=1` always forces inspection. Refresh the client and inspect
+`ae_catalog` and `ae_project_info` before working. Use a single connection
+to a saved disposable project during tests. AE scripting permissions for
+file access also allow network access. Keep unrelated projects closed.

@@ -82,7 +82,48 @@ function describe(tool, operations) {
   };
 }
 
-export async function connectAE(runtime, node, requestEdit = false) {
+export const maxBatchSize = 50;
+export function checkedBatch(args, allowed) {
+  const object = (value) =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (
+    !object(args) ||
+    Object.keys(args).some((key) => key !== "ops" && key !== "stopOnError") ||
+    !Array.isArray(args.ops) ||
+    args.ops.length < 1 ||
+    args.ops.length > maxBatchSize ||
+    (args.stopOnError !== undefined && typeof args.stopOnError !== "boolean")
+  )
+    throw Error(
+      "Expected 1 to " +
+        maxBatchSize +
+        " operations and optional boolean stopOnError.",
+    );
+  const ops = args.ops.map((entry, index) => {
+    if (
+      !object(entry) ||
+      Object.keys(entry).some((k) => k !== "operation" && k !== "args") ||
+      !allowed.has(entry.operation) ||
+      entry.operation === "batch.run" ||
+      entry.operation === "render.start" ||
+      (entry.args !== undefined && !object(entry.args))
+    )
+      throw Error(
+        "Unavailable operation or invalid child at batch index " +
+          index +
+          ". No operations sent.",
+      );
+    return { operation: entry.operation, args: entry.args ?? {} };
+  });
+  return { ops, stopOnError: args.stopOnError ?? true };
+}
+
+export async function connectAE(
+  runtime,
+  node,
+  requestEdit = false,
+  { batches = false } = {},
+) {
   if (!isAbsolute(runtime) || !isAbsolute(node))
     throw Error("Use absolute AE runtime and Node paths");
   const pkg = join(runtime, "node_modules", upstream);
@@ -113,7 +154,14 @@ export async function connectAE(runtime, node, requestEdit = false) {
     version: packageInfo.version,
   });
   const send = (name, args) =>
-    client.callTool({ name, arguments: args }, undefined, { timeout: 180000 });
+    client.callTool({ name, arguments: args }, undefined, {
+      timeout:
+        name === "ae_do" &&
+        args.operation === "render.start" &&
+        Number.isSafeInteger(args.timeoutMs)
+          ? Math.min(31 * 60_000, Math.max(180000, args.timeoutMs + 60000))
+          : 180000,
+    });
   try {
     await client.connect(
       new StdioClientTransport({
@@ -136,7 +184,9 @@ export async function connectAE(runtime, node, requestEdit = false) {
     const categories = summary.categories.flatMap(
       ({ category, operations: names }) => {
         const operations = names.filter(
-          (name) => inspect.has(name) || (writable && edit.has(name)),
+          (name) =>
+            inspect.has(name) ||
+            (writable && (edit.has(name) || (batches && name === "batch.run"))),
         );
         return operations.length
           ? [{ category, operations, operationCount: operations.length }]
@@ -186,13 +236,20 @@ export async function connectAE(runtime, node, requestEdit = false) {
       const { contract: requested, ...params } = args;
       if (versioned.has(name) && requested !== contract)
         return reject(
-          "Incompatible or missing AE contract. Check ae_catalog and the skill requirements before editing.",
+          "Incompatible or missing AE contract. Check ae_catalog before editing.",
         );
       if (name === "ae_do" && !operations.has(params.operation))
         return reject("Operation unavailable in this Soldy AE session");
+      if (name === "ae_do" && params.operation === "batch.run") {
+        try {
+          params.args = checkedBatch(params.args, operations);
+        } catch (error) {
+          return reject(error.message);
+        }
+      }
       return send(name, params);
     }
-    return { tools, status, call, close: () => client.close() };
+    return { tools, status, operations, call, close: () => client.close() };
   } catch (error) {
     await client.close();
     throw error;
