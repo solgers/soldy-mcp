@@ -1,37 +1,41 @@
 {
   "name": "@soldy_ai/after-effects-mcp",
-  "version": "0.2.0",
-  "description": "Local After Effects MCP connector with seven offline Soldy motion design workflows.",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "Local After Effects MCP connector for project inspection, editable animation and rendering",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "soldy-ae": "server.mjs",
+    "soldy-after-effects": "cli.mjs",
+    "soldy-after-effects-mcp": "server.mjs"
+  },
+  "files": [
+    "adapter.mjs",
+    "server.mjs",
+    "scene.mjs",
+    "queue.mjs",
+    "compose.jsx",
+    "bun.lock",
+    "cli.mjs"
+  ],
+  "bundledDependencies": [
+    "@kumoproductions/mcp-aftereffects",
+    "@modelcontextprotocol/sdk",
+    "zod"
+  ],
+  "dependencies": {
+    "@kumoproductions/mcp-aftereffects": "0.3.3",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  },
   "homepage": "https://soldy.ai/mcp",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/solgers/soldy-mcp.git",
     "directory": "desktop/after-effects"
-  },
-  "license": "UNLICENSED",
-  "private": true,
-  "type": "module",
-  "engines": {
-    "node": ">=24"
-  },
-  "bin": {
-    "soldy-after-effects": "./cli.mjs",
-    "soldy-after-effects-mcp": "./server.mjs"
-  },
-  "bundledDependencies": [
-    "@kumoproductions/mcp-aftereffects",
-    "@modelcontextprotocol/sdk"
-  ],
-  "files": [
-    "server.mjs",
-    "adapter.mjs",
-    "cli.mjs",
-    "skills.mjs",
-    "offline.json",
-    "bun.lock"
-  ],
-  "dependencies": {
-    "@kumoproductions/mcp-aftereffects": "0.3.3",
-    "@modelcontextprotocol/sdk": "1.32.3"
   }
 }
