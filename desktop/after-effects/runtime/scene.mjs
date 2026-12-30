@@ -154,7 +154,7 @@ export async function compose(args, base, expected) {
   );
   await writeFile(
     file,
-    template.replace("/*SCENE*/null", () => literal),
+    template.replace("SOLDY_SCENE", () => literal),
     { flag: "wx", mode: 0o600 },
   );
   const apple =

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -68,6 +68,10 @@ const fields = {
   ae_save_project: ["path", "instance", "contract"],
   ae_do: ["operation", "args", "instance", "contract"],
 };
+// AE runs ExtendScript. Modern JS formatters can silently break its parser.
+const script = await readFile(join(dirname(entry), "compose.jsx"), "utf8");
+assert.equal(script.split("SOLDY_SCENE").length, 2);
+assert.doesNotMatch(script, /=>|,\s*\)|\b(?:const|let)\s+\w/);
 const dir = await mkdtemp(join(tmpdir(), "soldy-ae-check-"));
 async function probe(flag, env = {}, desktop = false) {
   const client = new Client({ name: "soldy-ae-check", version: "1" });
